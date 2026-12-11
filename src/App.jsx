@@ -659,6 +659,8 @@ function App() {
           error={practiceGame.error}
           loading={practiceGame.loading}
           firstTryCorrectCount={practiceGame.firstTryCorrectCount}
+          streak={practiceGame.streak}
+          bestStreak={practiceGame.bestStreak}
           startPractice={practiceGame.startPractice}
           submitAnswer={practiceGame.submitAnswer}
           nextQuestion={practiceGame.nextQuestion}

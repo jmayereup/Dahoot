@@ -1,6 +1,9 @@
 import { useState, useEffect, useRef } from 'react';
+import { motion, useReducedMotion } from 'framer-motion';
 import { Lightbulb, CheckCircle2, XCircle, RotateCcw, ArrowRight, Trophy } from 'lucide-react';
 import { shuffleArray } from '../utils/shuffle';
+import { ConfettiBurst } from './ConfettiBurst';
+import { playHint, playCorrect, playWrong, playRoundComplete, playVictory } from '../utils/soundEffects';
 
 function normalizeAnswer(str) {
   return String(str || '')
@@ -28,8 +31,10 @@ export function VocabWriteMode({
   const [revealedCount, setRevealedCount] = useState(0);
   const [feedback, setFeedback] = useState(null); // { correct: boolean, expected: string }
   const [completed, setCompleted] = useState(false);
+  const [streak, setStreak] = useState(0);
 
   const inputRef = useRef(null);
+  const prefersReducedMotion = useReducedMotion();
 
   useEffect(() => {
     setQueue(entries);
@@ -43,6 +48,7 @@ export function VocabWriteMode({
     setRevealedCount(0);
     setFeedback(null);
     setCompleted(false);
+    setStreak(0);
   }, [entries]);
 
   const currentItem = queue[currentIdx] || null;
@@ -56,6 +62,7 @@ export function VocabWriteMode({
 
   const handleHint = () => {
     if (!currentItem || feedback) return;
+    playHint();
     const term = currentItem.term;
     const nextReveal = Math.min(term.length, revealedCount + 1);
     setRevealedCount(nextReveal);
@@ -70,6 +77,9 @@ export function VocabWriteMode({
     const isCorrect = normalizeAnswer(typedAnswer) === normalizeAnswer(currentItem.term);
 
     if (isCorrect) {
+      const nextStreak = streak + 1;
+      setStreak(nextStreak);
+      playCorrect(nextStreak);
       if (!failedOnceIds.has(currentItem.id)) {
         setFirstTryCount(c => c + 1);
       }
@@ -79,6 +89,8 @@ export function VocabWriteMode({
         return next;
       });
     } else {
+      setStreak(0);
+      playWrong();
       setFailedOnceIds(prev => {
         const next = new Set(prev);
         next.add(currentItem.id);
@@ -92,6 +104,8 @@ export function VocabWriteMode({
 
   const handleOverrideCorrect = () => {
     if (!currentItem || !feedback || feedback.correct) return;
+    setStreak(1);
+    playCorrect(1);
     setFailedQueue(prev => prev.filter(item => item.id !== currentItem.id));
     setMasteredIds(prev => {
       const next = new Set(prev);
@@ -113,11 +127,13 @@ export function VocabWriteMode({
     }
 
     if (failedQueue.length > 0) {
+      playRoundComplete();
       setQueue(shuffleArray(failedQueue));
       setFailedQueue([]);
       setCurrentIdx(0);
       setRound(r => r + 1);
     } else {
+      playVictory();
       setCompleted(true);
     }
   };
@@ -125,7 +141,8 @@ export function VocabWriteMode({
   if (completed) {
     const firstTryPct = totalCount > 0 ? Math.round((firstTryCount / totalCount) * 100) : 100;
     return (
-      <div className="panel animate-pop-in text-center" style={{ maxWidth: 560 }}>
+      <div className="panel animate-pop-in text-center max-w-[560px]">
+        <ConfettiBurst />
         <div className="w-16 h-16 rounded-full bg-amber-100 text-amber-700 flex items-center justify-center mx-auto mb-4">
           <Trophy className="w-8 h-8" />
         </div>
@@ -149,8 +166,7 @@ export function VocabWriteMode({
           <button
             type="button"
             onClick={onRestart}
-            className="btn btn-primary inline-flex items-center justify-center gap-2"
-            style={{ width: 'auto', minWidth: 160 }}
+            className="btn btn-primary inline-flex items-center justify-center gap-2 w-auto min-w-[160px]"
           >
             <RotateCcw className="w-4 h-4" />
             Practice Again
@@ -158,8 +174,7 @@ export function VocabWriteMode({
           <button
             type="button"
             onClick={() => onSwitchMode('flashcards')}
-            className="btn btn-secondary"
-            style={{ width: 'auto', minWidth: 160 }}
+            className="btn btn-secondary w-auto min-w-[160px]"
           >
             Back to Flashcards
           </button>
@@ -171,16 +186,20 @@ export function VocabWriteMode({
   if (!currentItem) return null;
 
   const progressPct = totalCount > 0 ? Math.round((masteredIds.size / totalCount) * 100) : 0;
-  const letterHintMask = currentItem.term
-    .split('')
-    .map((ch, idx) => (ch === ' ' ? '  ' : idx < revealedCount ? ch : '_'))
-    .join(' ');
+  const termChars = currentItem.term.split('');
 
   return (
     <div className="w-full max-w-xl mx-auto">
       <div className="mb-4 flex items-center justify-between text-xs font-bold text-slate-600">
         <span>Round {round} • Item {currentIdx + 1} of {queue.length}</span>
-        <span className="text-amber-700">Mastered {masteredIds.size} / {totalCount}</span>
+        <div className="flex items-center gap-2.5">
+          {streak >= 2 && (
+            <span className="px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-700">
+              🔥 {streak}x
+            </span>
+          )}
+          <span className="text-amber-700">Mastered {masteredIds.size} / {totalCount}</span>
+        </div>
       </div>
       <div className="w-full h-2.5 bg-slate-200 rounded-full overflow-hidden mb-6">
         <div
@@ -189,7 +208,7 @@ export function VocabWriteMode({
         />
       </div>
 
-      <div className="panel text-left" style={{ maxWidth: '100%' }}>
+      <div className="panel text-left max-w-full">
         <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-400 block mb-2">
           Type the matching term
         </span>
@@ -203,8 +222,31 @@ export function VocabWriteMode({
         )}
 
         {revealedCount > 0 && !feedback && (
-          <div className="mb-4 p-2.5 rounded-xl bg-amber-50 border border-amber-200 font-mono text-sm font-bold text-amber-900 tracking-wider">
-            Hint: {letterHintMask}
+          <div className="mb-4 p-2.5 rounded-xl bg-amber-50/80 border border-amber-200 flex flex-wrap items-center gap-1.5">
+            <span className="text-[11px] font-extrabold uppercase tracking-wider text-amber-700 mr-1">
+              Hint:
+            </span>
+            {termChars.map((ch, idx) => {
+              if (ch === ' ') {
+                return <span key={idx} className="w-2.5" aria-hidden="true" />;
+              }
+              const isRevealed = idx < revealedCount;
+              return (
+                <motion.span
+                  key={`${currentItem.id}-${idx}-${isRevealed}`}
+                  initial={isRevealed && !prefersReducedMotion ? { scale: 0.7, opacity: 0 } : false}
+                  animate={{ scale: 1, opacity: 1 }}
+                  transition={{ type: 'spring', stiffness: 450, damping: 20 }}
+                  className={`inline-flex items-center justify-center min-w-[26px] h-7 px-1.5 rounded-lg font-mono text-sm font-extrabold border ${
+                    isRevealed
+                      ? 'bg-white border-amber-300 text-amber-900 shadow-2xs'
+                      : 'bg-amber-100/60 border-amber-200/80 text-amber-400'
+                  }`}
+                >
+                  {isRevealed ? ch : '_'}
+                </motion.span>
+              );
+            })}
           </div>
         )}
 
@@ -226,8 +268,7 @@ export function VocabWriteMode({
                 type="button"
                 onClick={handleHint}
                 disabled={revealedCount >= currentItem.term.length}
-                className="btn btn-secondary inline-flex items-center justify-center gap-1.5"
-                style={{ flex: 1 }}
+                className="btn btn-secondary inline-flex items-center justify-center gap-1.5 flex-1"
               >
                 <Lightbulb className="w-4 h-4 text-amber-500" />
                 Letter Hint
@@ -235,24 +276,48 @@ export function VocabWriteMode({
               <button
                 type="submit"
                 disabled={!typedAnswer.trim()}
-                className="btn btn-primary"
-                style={{ flex: 2 }}
+                className="btn btn-primary flex-[2]"
               >
                 Check Answer
               </button>
             </div>
           </form>
         ) : (
-          <div className="space-y-4 mt-2 animate-fade-in">
+          <motion.div
+            key={`fb-${currentIdx}-${feedback.correct}`}
+            initial={
+              prefersReducedMotion
+                ? { opacity: 0 }
+                : feedback.correct
+                  ? { opacity: 0, scale: 0.96 }
+                  : { x: 0 }
+            }
+            animate={
+              prefersReducedMotion
+                ? { opacity: 1 }
+                : feedback.correct
+                  ? { opacity: 1, scale: 1 }
+                  : { x: [0, -7, 7, -5, 5, 0] }
+            }
+            transition={{ duration: feedback.correct ? 0.22 : 0.35 }}
+            className="space-y-4 mt-2"
+          >
             <div
               className={`p-4 rounded-xl border-2 flex items-start gap-3 ${
                 feedback.correct
-                  ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
+                  ? 'bg-emerald-50 border-emerald-300 text-emerald-900 ring-2 ring-emerald-200/70'
                   : 'bg-rose-50 border-rose-300 text-rose-900'
               }`}
             >
               {feedback.correct ? (
-                <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
+                <motion.span
+                  initial={prefersReducedMotion ? false : { scale: 0.5, rotate: -15 }}
+                  animate={{ scale: 1, rotate: 0 }}
+                  transition={{ type: 'spring', stiffness: 450, damping: 18 }}
+                  className="shrink-0 mt-0.5"
+                >
+                  <CheckCircle2 className="w-5 h-5 text-emerald-600" />
+                </motion.span>
               ) : (
                 <XCircle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
               )}
@@ -278,8 +343,7 @@ export function VocabWriteMode({
                 <button
                   type="button"
                   onClick={handleOverrideCorrect}
-                  className="btn btn-secondary text-xs"
-                  style={{ flex: 1 }}
+                  className="btn btn-secondary text-xs flex-1"
                 >
                   Override: I was right
                 </button>
@@ -287,15 +351,14 @@ export function VocabWriteMode({
               <button
                 type="button"
                 onClick={handleNext}
-                className="btn btn-primary inline-flex items-center justify-center gap-2"
-                style={{ flex: 2 }}
+                className="btn btn-primary inline-flex items-center justify-center gap-2 flex-[2]"
                 autoFocus
               >
                 Continue
                 <ArrowRight className="w-4 h-4" />
               </button>
             </div>
-          </div>
+          </motion.div>
         )}
       </div>
     </div>

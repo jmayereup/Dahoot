@@ -446,7 +446,7 @@ export function PlayerQuestion({
                   // Step-by-Step Card categorizer
                   <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 16 }}>
                     <div 
-                      className="categorize-deck-card"
+                      className="categorize-deck-card animate-pop-in"
                       style={{
                         background: 'var(--accent-glow)',
                         border: '1px solid var(--panel-border-focus)',
@@ -457,8 +457,7 @@ export function PlayerQuestion({
                         maxWidth: '340px',
                         textAlign: 'center',
                         fontSize: '1.4rem',
-                        fontWeight: 700,
-                        animation: 'popIn 0.3s cubic-bezier(0.34, 1.56, 0.64, 1)'
+                        fontWeight: 700
                       }}
                     >
                       {shuffledCategorizeItems[categorizeIdx]?.name}

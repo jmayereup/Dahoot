@@ -1,8 +1,10 @@
 import React, { useState, useEffect } from 'react';
+import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import { OPTION_CLASSES, BUCKET_COLORS } from '../constants';
 import { splitCurlyTokens, getCurlyIndex, getCurlyInner, splitBracketTokens, getBlankIndex, getBracketInner } from '../utils/blankParsing';
 import { normalizeQuestion, getMcCorrectAnswer, getDragDropCorrect, getDropDownChoices, getDropDownCorrect, getSortingCorrect, isScrambleSentence } from '../utils/questionSchema';
 import { useShuffledOptions } from '../hooks/useShuffledOptions';
+import { playTap, playChipPlace, playChipRemove, playCardSwipe } from '../utils/soundEffects';
 
 export function QuestionInteraction({
   question,
@@ -27,6 +29,7 @@ export function QuestionInteraction({
   const [categorizeIdx, setCategorizeIdx] = useState(0);
   const [categoryAssignments, setCategoryAssignments] = useState({});
   const [discussionText, setDiscussionText] = useState('');
+  const prefersReducedMotion = useReducedMotion();
 
   const { mcOptions: shuffledMcOptions, sortingPool: shuffledSortingPool, dragDropChoices: shuffledDragDropChoices, dropDownChoices: shuffledDropDownChoices, categorizeItems: shuffledCategorizeItems, categorizeCategories: shuffledCategorizeCategories } = useShuffledOptions(question, question?.id);
 
@@ -56,10 +59,12 @@ export function QuestionInteraction({
 
   const handlePoolItemClick = (idx) => {
     if (sortedIndices.includes(idx)) return;
+    playChipPlace();
     setSortedIndices([...sortedIndices, idx]);
   };
 
   const handleSortedItemClick = (slotIdx) => {
+    playChipRemove();
     setSortedIndices(sortedIndices.filter((_, i) => i !== slotIdx));
   };
 
@@ -70,6 +75,7 @@ export function QuestionInteraction({
       fillIdx = placedPoolIndices.indexOf(null);
     }
     if (fillIdx !== -1) {
+      playChipPlace();
       const updated = [...placedPoolIndices];
       updated[fillIdx] = poolIdx;
       setPlacedPoolIndices(updated);
@@ -82,22 +88,26 @@ export function QuestionInteraction({
 
   const handleBlankTap = (blankIdx) => {
     if (placedPoolIndices[blankIdx] !== null) {
+      playChipRemove();
       const updated = [...placedPoolIndices];
       updated[blankIdx] = null;
       setPlacedPoolIndices(updated);
       setActiveBlankIdx(blankIdx);
     } else {
+      playTap();
       setActiveBlankIdx(blankIdx);
     }
   };
 
   const handleDropdownChange = (idx, val) => {
+    playTap();
     const updated = [...dropdownSelections];
     updated[idx] = val;
     setDropdownSelections(updated);
   };
 
   const handleCategorizeChoice = (itemName, category) => {
+    playCardSwipe();
     const updated = { ...categoryAssignments };
     updated[itemName] = category;
     setCategoryAssignments(updated);
@@ -105,6 +115,7 @@ export function QuestionInteraction({
   };
 
   const handleCategorizeReset = () => {
+    playChipRemove();
     effectiveSetCategorizeIdx(0);
     setCategoryAssignments({});
   };
@@ -424,7 +435,12 @@ export function QuestionInteraction({
                 <button
                   key={idx}
                   className={`option-card interactive ${OPTION_CLASSES[idx % 4]} ${disabled ? 'disabled opacity-50 cursor-not-allowed scale-[0.98]' : ''}`}
-                  onClick={() => !disabled && onSubmit(option.item)}
+                  onClick={() => {
+                    if (!disabled) {
+                      playTap();
+                      onSubmit(option.item);
+                    }
+                  }}
                   disabled={disabled}
                 >
                   <div className="option-icon">{['A', 'B', 'C', 'D'][idx % 4]}</div>
@@ -442,23 +458,30 @@ export function QuestionInteraction({
                     Tap items below to rank them in order...
                   </div>
                 ) : (
-                  sortedIndices.map((poolIdx, slotIdx) => (
-                    <button
-                      key={slotIdx}
-                      type="button"
-                      onClick={() => handleSortedItemClick(slotIdx)}
-                      className={`flex items-center justify-between px-5 py-3.5 bg-white border border-slate-200/80 rounded-xl shadow-xs text-left w-full transition-all hover:bg-rose-50/30 hover:border-rose-200 active:scale-[0.99] ${disabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}`}
-                      disabled={disabled}
-                    >
-                      <div className="flex items-center gap-3">
-                        <span className="w-6 h-6 rounded-full bg-emerald-100 text-emerald-800 flex items-center justify-center text-xs font-black">
-                          {slotIdx + 1}
-                        </span>
-                        <span className="font-bold text-slate-700">{sortingPool[poolIdx]}</span>
-                      </div>
-                      <span className="text-slate-400 font-bold text-sm">✕</span>
-                    </button>
-                  ))
+                  <AnimatePresence initial={false}>
+                    {sortedIndices.map((poolIdx, slotIdx) => (
+                      <motion.button
+                        key={`${question.id}-sort-${poolIdx}`}
+                        type="button"
+                        layout={!prefersReducedMotion}
+                        initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.88, y: 8 }}
+                        animate={{ opacity: 1, scale: 1, y: 0 }}
+                        exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.88, y: -6 }}
+                        transition={{ duration: prefersReducedMotion ? 0 : 0.18 }}
+                        onClick={() => handleSortedItemClick(slotIdx)}
+                        className={`flex items-center justify-between px-5 py-3.5 bg-white border border-slate-200/80 rounded-xl shadow-xs text-left w-full transition-colors hover:bg-rose-50/30 hover:border-rose-200 active:scale-[0.99] ${disabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}`}
+                        disabled={disabled}
+                      >
+                        <div className="flex items-center gap-3">
+                          <span className="w-6 h-6 rounded-full bg-emerald-100 text-emerald-800 flex items-center justify-center text-xs font-black">
+                            {slotIdx + 1}
+                          </span>
+                          <span className="font-bold text-slate-700">{sortingPool[poolIdx]}</span>
+                        </div>
+                        <span className="text-slate-400 font-bold text-sm">✕</span>
+                      </motion.button>
+                    ))}
+                  </AnimatePresence>
                 )}
               </div>
 
@@ -518,21 +541,28 @@ export function QuestionInteraction({
                         Click words below to form the sentence...
                       </div>
                     ) : (
-                      placedPoolIndices.map((poolIdx, blankIdx) => {
-                        if (poolIdx === null) return null;
-                        const word = shuffledDragDropChoices[poolIdx];
-                        return (
-                          <button
-                            key={blankIdx}
-                            type="button"
-                            onClick={() => handleBlankTap(blankIdx)}
-                            className={`inline-flex items-center justify-center bg-white border border-[#BFFCC6] text-[#2E6930] hover:bg-rose-50 hover:text-rose-700 hover:border-rose-200 px-4 py-2 rounded-xl font-bold shadow-xs transition-all ${disabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}`}
-                            disabled={disabled}
-                          >
-                            {word}
-                          </button>
-                        );
-                      })
+                      <AnimatePresence initial={false}>
+                        {placedPoolIndices.map((poolIdx, blankIdx) => {
+                          if (poolIdx === null) return null;
+                          const word = shuffledDragDropChoices[poolIdx];
+                          return (
+                            <motion.button
+                              key={`${question.id}-word-${poolIdx}`}
+                              type="button"
+                              layout={!prefersReducedMotion}
+                              initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.85, y: 8 }}
+                              animate={{ opacity: 1, scale: 1, y: 0 }}
+                              exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.85 }}
+                              transition={{ duration: prefersReducedMotion ? 0 : 0.16 }}
+                              onClick={() => handleBlankTap(blankIdx)}
+                              className={`inline-flex items-center justify-center bg-white border border-[#BFFCC6] text-[#2E6930] hover:bg-rose-50 hover:text-rose-700 hover:border-rose-200 px-4 py-2 rounded-xl font-bold shadow-xs transition-colors ${disabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}`}
+                              disabled={disabled}
+                            >
+                              {word}
+                            </motion.button>
+                          );
+                        })}
+                      </AnimatePresence>
                     )
                   ) : (
                     renderPlayerSentenceBlanks(question.options.sentence)
@@ -590,12 +620,32 @@ export function QuestionInteraction({
           {type === 'CATEGORIZE' && question.options && (
             <div style={{ width: '100%' }}>
               {!allCategorized ? (
-                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 16 }}>
-                  <div
-                    className="categorize-deck-card bg-slate-50 border border-slate-200 p-8 rounded-2xl font-bold text-xl shadow-md w-full max-w-sm text-center"
-                    style={{ animation: 'popIn 0.3s cubic-bezier(0.34, 1.56, 0.64, 1)' }}
-                  >
-                    {shuffledCategorizeItems[effectiveCategorizeIdx]?.name}
+                <div className="flex flex-col items-center gap-4">
+                  <div className="relative w-full max-w-sm pt-2">
+                    {shuffledCategorizeItems.length - effectiveCategorizeIdx > 2 && (
+                      <div
+                        aria-hidden="true"
+                        className="absolute inset-x-4 top-0 bottom-2 rounded-2xl bg-slate-100/80 border border-slate-200/70 translate-y-2 scale-[0.94] pointer-events-none"
+                      />
+                    )}
+                    {shuffledCategorizeItems.length - effectiveCategorizeIdx > 1 && (
+                      <div
+                        aria-hidden="true"
+                        className="absolute inset-x-2 top-1 bottom-1 rounded-2xl bg-slate-50 border border-slate-200/80 translate-y-1 scale-[0.97] shadow-xs pointer-events-none"
+                      />
+                    )}
+                    <AnimatePresence mode="wait">
+                      <motion.div
+                        key={`${question.id}-cat-${effectiveCategorizeIdx}`}
+                        initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.92, y: 10 }}
+                        animate={{ opacity: 1, scale: 1, y: 0 }}
+                        exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.92, y: -14, rotate: 3 }}
+                        transition={{ duration: prefersReducedMotion ? 0 : 0.18 }}
+                        className="relative categorize-deck-card bg-white border border-slate-200 p-8 rounded-2xl font-bold text-xl shadow-md w-full text-center"
+                      >
+                        {shuffledCategorizeItems[effectiveCategorizeIdx]?.name}
+                      </motion.div>
+                    </AnimatePresence>
                   </div>
 
                   <div style={{

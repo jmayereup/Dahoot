@@ -1,7 +1,9 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { QuestionInteraction } from './QuestionInteraction';
 import { ConfirmModal } from './ConfirmModal';
 import { GameMusicController } from './GameMusicController';
+import { SfxToggleButton } from './SfxToggleButton';
+import { playCorrect, playWrong, playVictory } from '../utils/soundEffects';
 
 export function MarathonView({
   marathonState,
@@ -29,6 +31,23 @@ export function MarathonView({
 }) {
   const [localNickname, setLocalNickname] = useState(nickname || 'Player');
   const [showQuitConfirm, setShowQuitConfirm] = useState(false);
+  const lastFeedbackKeyRef = useRef('');
+
+  useEffect(() => {
+    const key = `${marathonState}:${totalAnswered}`;
+    if (lastFeedbackKeyRef.current === key) return;
+    lastFeedbackKeyRef.current = key;
+
+    if (marathonState === 'FEEDBACK' && playerFeedback) {
+      if (playerFeedback.correct) {
+        playCorrect(currentStreak || 1);
+      } else {
+        playWrong();
+      }
+    } else if (marathonState === 'FINISHED') {
+      playVictory();
+    }
+  }, [marathonState, totalAnswered, playerFeedback, currentStreak]);
 
   const gameStatus = marathonState === 'FINISHED' ? 'FINISHED' : marathonState === 'INTRO' ? 'LOBBY' : 'QUESTION';
 
@@ -124,20 +143,23 @@ export function MarathonView({
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.9rem' }}>
           <span>👤 <strong>{nickname}</strong> (Marathon Mode)</span>
           <span>⏱️ <strong>{formattedTime}</strong></span>
-          <button 
-            onClick={() => setShowQuitConfirm(true)}
-            style={{
-              background: 'none',
-              border: 'none',
-              color: '#f87171',
-              cursor: 'pointer',
-              fontWeight: 'bold',
-              fontSize: '0.85rem',
-              textDecoration: 'underline'
-            }}
-          >
-            Quit Marathon
-          </button>
+          <div className="flex items-center gap-3">
+            <SfxToggleButton />
+            <button 
+              onClick={() => setShowQuitConfirm(true)}
+              style={{
+                background: 'none',
+                border: 'none',
+                color: '#f87171',
+                cursor: 'pointer',
+                fontWeight: 'bold',
+                fontSize: '0.85rem',
+                textDecoration: 'underline'
+              }}
+            >
+              Quit Marathon
+            </button>
+          </div>
         </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', background: 'rgba(255, 255, 255, 0.4)', padding: '10px 14px', borderRadius: '12px', border: '1px solid rgba(0,0,0,0.03)' }}>
@@ -186,7 +208,7 @@ export function MarathonView({
         {marathonState === 'FEEDBACK' && playerFeedback && (
           <div className="feedback-screen animate-fade-in">
             {playerFeedback.correct ? (
-              <div style={{ animation: 'popIn 0.3s cubic-bezier(0.34, 1.56, 0.64, 1)' }}>
+              <div className="animate-pop-in">
                 <div className="feedback-icon feedback-correct" style={{ fontSize: '4rem', marginBottom: '8px' }}>✓</div>
                 <h2 style={{ color: '#10b981', fontSize: '2rem' }}>Correct!</h2>
                 <div className="points-text feedback-correct" style={{ fontSize: '1.25rem', marginTop: '4px' }}>
@@ -199,7 +221,7 @@ export function MarathonView({
                 )}
               </div>
             ) : (
-              <div style={{ animation: 'popIn 0.3s cubic-bezier(0.34, 1.56, 0.64, 1)' }}>
+              <div className="animate-pop-in">
                 <div className="feedback-icon feedback-incorrect" style={{ fontSize: '4rem', marginBottom: '8px' }}>✗</div>
                 <h2 style={{ color: '#f43f5e', fontSize: '2rem' }}>Incorrect</h2>
                 <p style={{ color: 'var(--text-secondary)', fontSize: '0.95rem', margin: '8px 0 16px' }}>

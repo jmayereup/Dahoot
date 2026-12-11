@@ -9,7 +9,7 @@ const TRACKS = [
   { id: 'sunday', name: 'Sunday High (Celebration)', path: '/gameMusic/Sunday_High.mp3' }
 ];
 
-export function GameMusicController({ gameStatus, isMarathon = false }) {
+export function GameMusicController({ gameStatus, isMarathon = false, startPaused = false }) {
   const [currentTrackId, setCurrentTrackId] = useState('offbeat');
   const [isPlaying, setIsPlaying] = useState(false);
   const [volume, setVolume] = useState(0.4);
@@ -20,6 +20,9 @@ export function GameMusicController({ gameStatus, isMarathon = false }) {
 
   const audioRef = useRef(null);
   const fadeIntervalRef = useRef(null);
+  const duckTimeoutRef = useRef(null);
+  const isDuckedRef = useRef(false);
+  const hasStartedRef = useRef(!startPaused);
   const [prefersReducedMotion, setPrefersReducedMotion] = useState(false);
 
   useEffect(() => {
@@ -54,9 +57,44 @@ export function GameMusicController({ gameStatus, isMarathon = false }) {
     isMutedRef.current = isMuted;
     // Only update directly if we are NOT actively fading
     if (audioRef.current && !fadeIntervalRef.current) {
-      audioRef.current.volume = isMuted ? 0 : volume;
+      const targetVol = isDuckedRef.current ? volume * 0.25 : volume;
+      audioRef.current.volume = isMuted ? 0 : targetVol;
     }
   }, [volume, isMuted]);
+
+  // Listen for brief volume ducking events (e.g. speech synthesis or victory fanfare)
+  useEffect(() => {
+    const handleDuck = (e) => {
+      const durationMs = Math.max(200, Number(e?.detail?.durationMs) || 1000);
+      const audio = audioRef.current;
+      if (!audio || !isPlayingRef.current || isMutedRef.current || audio.paused) return;
+
+      isDuckedRef.current = true;
+      if (!fadeIntervalRef.current) {
+        audio.volume = Math.max(0, currentVolumeRef.current * 0.25);
+      }
+
+      if (duckTimeoutRef.current) {
+        clearTimeout(duckTimeoutRef.current);
+      }
+      duckTimeoutRef.current = setTimeout(() => {
+        isDuckedRef.current = false;
+        duckTimeoutRef.current = null;
+        if (audioRef.current && !fadeIntervalRef.current) {
+          audioRef.current.volume = isMutedRef.current ? 0 : currentVolumeRef.current;
+        }
+      }, durationMs);
+    };
+
+    window.addEventListener('dahoot:duck-music', handleDuck);
+    return () => {
+      window.removeEventListener('dahoot:duck-music', handleDuck);
+      if (duckTimeoutRef.current) {
+        clearTimeout(duckTimeoutRef.current);
+        duckTimeoutRef.current = null;
+      }
+    };
+  }, []);
 
   const currentTrack = TRACKS.find(t => t.id === currentTrackId) || TRACKS[0];
 
@@ -100,7 +138,9 @@ export function GameMusicController({ gameStatus, isMarathon = false }) {
       if (targetTrackId !== currentTrackId) {
         setCurrentTrackId(targetTrackId);
       }
-      setIsPlaying(true);
+      if (hasStartedRef.current) {
+        setIsPlaying(true);
+      }
     } else {
       setIsPlaying(false);
     }
@@ -258,6 +298,9 @@ export function GameMusicController({ gameStatus, isMarathon = false }) {
       if (fadeIntervalRef.current) {
         clearInterval(fadeIntervalRef.current);
       }
+      if (duckTimeoutRef.current) {
+        clearTimeout(duckTimeoutRef.current);
+      }
     };
   }, []);
 
@@ -377,12 +420,14 @@ export function GameMusicController({ gameStatus, isMarathon = false }) {
 
   const handleTrackChange = (e) => {
     const selectedId = e.target.value;
+    hasStartedRef.current = true;
     setCurrentTrackId(selectedId);
     setAutoSync(false); // Disable auto sync once teacher manually overrides track
     setIsPlaying(true);
   };
 
   const togglePlay = () => {
+    hasStartedRef.current = true;
     setIsPlaying(prev => !prev);
     setPlayError(false);
   };

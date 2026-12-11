@@ -2,6 +2,8 @@ import { ArrowLeft, Layers, Grid2X2, Keyboard, CheckCircle2 } from 'lucide-react
 import { VocabFlashcards } from './VocabFlashcards';
 import { VocabMatchGame } from './VocabMatchGame';
 import { VocabWriteMode } from './VocabWriteMode';
+import { GameMusicController } from './GameMusicController';
+import { SfxToggleButton } from './SfxToggleButton';
 
 export function VocabSoloView({
   vocabList,
@@ -20,6 +22,7 @@ export function VocabSoloView({
 
   return (
     <div className="app-container">
+      <GameMusicController gameStatus="QUESTION" startPaused={true} />
       <div className="w-full max-w-3xl mx-auto mb-5 flex flex-wrap items-center justify-between gap-3">
         <button
           type="button"
@@ -78,6 +81,8 @@ export function VocabSoloView({
             Type &amp; Recall
           </button>
         </div>
+
+        <SfxToggleButton />
       </div>
 
       {soloMode === 'flashcards' && (

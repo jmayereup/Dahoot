@@ -26,6 +26,8 @@ export function usePracticeGame(view, setView) {
   // Stats
   const [firstTryCorrectCount, setFirstTryCorrectCount] = useState(0);
   const [failedOnceIds, setFailedOnceIds] = useState(new Set()); // track questions got wrong at least once
+  const [streak, setStreak] = useState(0);
+  const [bestStreak, setBestStreak] = useState(0);
 
   const startSoloPractice = async (gameId, options = {}) => {
     setError('');
@@ -79,6 +81,8 @@ export function usePracticeGame(view, setView) {
       setFirstTryCorrectCount(0);
       setRoundNumber(1);
       setScore(0);
+      setStreak(0);
+      setBestStreak(0);
       setPlayerSelectedIdx(null);
       setPlayerFeedback(null);
       
@@ -121,6 +125,8 @@ export function usePracticeGame(view, setView) {
     setFirstTryCorrectCount(0);
     setRoundNumber(1);
     setScore(0);
+    setStreak(0);
+    setBestStreak(0);
     setPlayerSelectedIdx(null);
     setPlayerFeedback(null);
 
@@ -156,6 +162,11 @@ export function usePracticeGame(view, setView) {
         points = 500; // less points for repeating questions
       }
       setScore(prev => prev + points);
+      setStreak(prev => {
+        const nextStreak = prev + 1;
+        setBestStreak(best => Math.max(best, nextStreak));
+        return nextStreak;
+      });
       
       // Mark as mastered
       setMasteredQuestionIds(prev => {
@@ -165,6 +176,7 @@ export function usePracticeGame(view, setView) {
       });
     } else {
       // Incorrect answer!
+      setStreak(0);
       // Add to failed once list
       setFailedOnceIds(prev => {
         const next = new Set(prev);
@@ -230,6 +242,8 @@ export function usePracticeGame(view, setView) {
     error,
     loading,
     firstTryCorrectCount,
+    streak,
+    bestStreak,
     startSoloPractice,
     startVocabPracticeQuiz,
     startPractice,
