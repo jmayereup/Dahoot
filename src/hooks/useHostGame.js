@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { pb } from '../pb';
 import { DEFAULT_QUESTIONS, SAMPLE_GAMES } from '../constants';
 import { generateUniquePin } from '../utils/roomPin';
+import { generateVocabQuestions } from '../utils/vocabQuestionGenerator';
 
 export function useHostGame(view, setView, hasPinFromUrl = false) {
   const [gamesList, setGamesList] = useState([]);
@@ -236,6 +237,58 @@ export function useHostGame(view, setView, hasPinFromUrl = false) {
     }
   };
 
+  const startVocabHosting = async (vocabList, options = {}) => {
+    setError('');
+    if (!vocabList || !vocabList.id) {
+      setError('Please select a vocabulary list to host.');
+      return;
+    }
+    setLoading(true);
+    try {
+      const vocabConfig = {
+        direction: options.direction || 'def_to_term',
+        showTranslationHint: options.showTranslationHint !== false,
+        randomize: options.randomize !== false,
+        maxQuestions: parseInt(options.maxQuestions, 10) || 0,
+        timerDuration: options.timerDuration !== undefined ? options.timerDuration : 20
+      };
+      setCurrentOptions(vocabConfig);
+
+      const activeQuestions = generateVocabQuestions(vocabList.entries, vocabConfig);
+      if (activeQuestions.length === 0) {
+        throw new Error('This vocabulary list needs at least 2 terms to host a game.');
+      }
+
+      setQuestions(activeQuestions);
+
+      const pin = await generateUniquePin();
+      const questionIds = activeQuestions.map(q => q.id);
+      const timerDuration = vocabConfig.timerDuration;
+
+      const room = await pb.collection('dahoot_rooms').create({
+        code: pin,
+        vocab_list_id: vocabList.id,
+        vocab_questions: activeQuestions,
+        vocab_config: vocabConfig,
+        current_question_index: 0,
+        status: 'LOBBY',
+        current_question_start_time: '',
+        question_ids: questionIds,
+        timer_duration: timerDuration,
+        configured_timer_duration: timerDuration
+      });
+
+      setHostRoom(room);
+      localStorage.setItem('dahoot_host_room_id', room.id);
+      setView('host');
+    } catch (err) {
+      console.error(err);
+      setError('Failed to create vocabulary hosting room: ' + err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const adoptRoom = useCallback((room, activeQuestions, players) => {
     setHostRoom(room);
     setQuestions(activeQuestions);
@@ -338,6 +391,9 @@ export function useHostGame(view, setView, hasPinFromUrl = false) {
       // Update room to transition back to LOBBY
       const updatePayload = {
         game_id: gameId,
+        vocab_list_id: '',
+        vocab_questions: null,
+        vocab_config: null,
         current_question_index: 0,
         status: 'LOBBY',
         current_question_start_time: '',
@@ -372,8 +428,95 @@ export function useHostGame(view, setView, hasPinFromUrl = false) {
     }
   };
 
+  const restartRoomWithVocab = async (vocabListId, options = {}) => {
+    if (!hostRoom || !vocabListId) return;
+    setError('');
+    setLoading(true);
+    try {
+      const vocabList = await pb.collection('dahoot_vocab_lists').getOne(vocabListId);
+      const mergedOptions = { ...(hostRoom.vocab_config || {}), ...options };
+      const activeQuestions = generateVocabQuestions(vocabList.entries, mergedOptions);
+      if (activeQuestions.length === 0) {
+        throw new Error('This vocabulary list needs at least 2 terms to restart.');
+      }
+
+      setQuestions(activeQuestions);
+      const questionIds = activeQuestions.map(q => q.id);
+      const shouldRandomize = mergedOptions.randomize !== false;
+
+      const shuffle = (arr) => {
+        const res = [...arr];
+        for (let i = res.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [res[i], res[j]] = [res[j], res[i]];
+        }
+        return res;
+      };
+
+      const playerUpdates = hostPlayers.map(p => {
+        const updateData = {
+          score: 0,
+          answers: {},
+          last_answered_index: -1,
+          marathon_stats: {
+            total_answered: 0,
+            correct_count: 0,
+            current_streak: 0,
+            best_streak: 0,
+            longest_streak: 0,
+            fastest_correct: null,
+            lap: 0,
+            question_history: []
+          },
+          session_start_time: new Date().toISOString(),
+          last_answer_time: null,
+          lap_question_ids: shouldRandomize ? shuffle(questionIds) : [...questionIds]
+        };
+        return pb.collection('dahoot_players').update(p.id, updateData).catch(err => {
+          console.warn(`Failed to update player ${p.id} during vocab restart:`, err);
+          return null;
+        });
+      });
+      await Promise.all(playerUpdates);
+
+      const timerDuration = mergedOptions.marathonMode ? 0 : (mergedOptions.timerDuration !== undefined ? mergedOptions.timerDuration : 20);
+      const updatedRoom = await pb.collection('dahoot_rooms').update(hostRoom.id, {
+        game_id: '',
+        vocab_list_id: vocabListId,
+        vocab_questions: activeQuestions,
+        vocab_config: mergedOptions,
+        current_question_index: 0,
+        status: 'LOBBY',
+        current_question_start_time: '',
+        question_ids: questionIds,
+        timer_duration: timerDuration,
+        configured_timer_duration: timerDuration,
+        pacing_mode: mergedOptions.marathonMode ? 'student' : '',
+        marathon_mode: !!mergedOptions.marathonMode,
+        wrap_up_timer: mergedOptions.marathonMode ? 60 : 0,
+        wrap_up_start_time: null,
+        question_pool_size: activeQuestions.length,
+        max_questions: mergedOptions.maxQuestions || null,
+        randomize_questions: shouldRandomize
+      });
+
+      setHostRoom(updatedRoom);
+      setCurrentOptions(mergedOptions);
+      setView(mergedOptions.marathonMode ? 'marathonHost' : 'host');
+    } catch (err) {
+      console.error(err);
+      setError('Failed to restart vocabulary game: ' + err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const hostPlayAgain = async (options) => {
     if (!hostRoom) return;
+    if (hostRoom.vocab_list_id) {
+      await restartRoomWithVocab(hostRoom.vocab_list_id, options || hostRoom.vocab_config || currentOptions);
+      return;
+    }
     await restartRoomWithGame(hostRoom.game_id, options || currentOptions);
   };
 
@@ -549,6 +692,7 @@ export function useHostGame(view, setView, hasPinFromUrl = false) {
     joinUrl,
     handleCopyLink,
     startHosting,
+    startVocabHosting,
     hostStartGame,
     hostShowLeaderboard,
     hostNextQuestion,

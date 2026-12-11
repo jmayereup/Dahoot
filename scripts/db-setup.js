@@ -116,6 +116,13 @@ async function getOrCreateCollection(name, config) {
             existingField.required = field.required;
             fieldChanged = true;
           }
+
+          // Sync max length for text fields
+          if (field.type === 'text' && existingField.type === 'text' && field.max !== undefined && existingField.max !== field.max) {
+            console.log(`[Dahoot DB] Collection '${name}': Syncing max length for field '${field.name}' (${existingField.max} -> ${field.max})`);
+            existingField.max = field.max;
+            fieldChanged = true;
+          }
           
           // Sync select values
           if (field.type === 'select' && existingField.type === 'select') {
@@ -250,6 +257,11 @@ async function runSetup() {
     } catch (e) {}
 
     try {
+      await pb.collections.delete('dahoot_vocab_lists');
+      console.log("[Dahoot DB] Deleted existing 'dahoot_vocab_lists' collection.");
+    } catch (e) {}
+
+    try {
       await pb.collections.delete('dahoot_questions');
       console.log("[Dahoot DB] Deleted existing 'dahoot_questions' collection.");
     } catch (e) {}
@@ -333,8 +345,10 @@ async function runSetup() {
   });
 
   // Seed default 'invite_code' if not exists
+  let activeInviteCode = 'DAHOOT123';
   try {
     const inviteSetting = await pb.collection('dahoot_settings').getFirstListItem('key = "invite_code"');
+    activeInviteCode = inviteSetting.value;
     console.log("[Dahoot DB] Existing 'invite_code' found:", inviteSetting.value);
   } catch (err) {
     try {
@@ -392,6 +406,36 @@ async function runSetup() {
     deleteRule: '@request.auth.id != "" && (@request.auth.dahoot_info.role = "ADMIN" || creator = @request.auth.id || creator = @request.auth.username || creator = @request.auth.email || creator = @request.auth.name || creator = @request.auth.dahoot_info.dahoot_username)'
   });
 
+  // 3b. Setup 'dahoot_vocab_lists' collection
+  const vocabListsCol = await getOrCreateCollection('dahoot_vocab_lists', {
+    name: 'dahoot_vocab_lists',
+    type: 'base',
+    indexes: [
+      'CREATE INDEX idx_vocab_subject ON dahoot_vocab_lists (subject)',
+      'CREATE INDEX idx_vocab_cefr ON dahoot_vocab_lists (cefr_level)',
+      'CREATE INDEX idx_vocab_language ON dahoot_vocab_lists (language)',
+      'CREATE INDEX idx_vocab_creator ON dahoot_vocab_lists (creator)'
+    ],
+    fields: [
+      { name: 'title', type: 'text', required: true, min: 1, max: 100 },
+      { name: 'description', type: 'text', required: false, max: 500 },
+      { name: 'creator', type: 'text', required: true, max: 100 },
+      { name: 'language', type: 'text', required: true, max: 50 },
+      { name: 'translation_language', type: 'text', required: false, max: 50 },
+      { name: 'cefr_level', type: 'text', required: true, max: 50 },
+      { name: 'subject', type: 'text', required: true, max: 100 },
+      { name: 'entries', type: 'json', required: true },
+      { name: 'raw_text', type: 'text', required: false, max: 100000 },
+      { name: 'created', type: 'autodate', onCreate: true, onUpdate: false },
+      { name: 'updated', type: 'autodate', onCreate: true, onUpdate: true }
+    ],
+    listRule: '',
+    viewRule: '',
+    createRule: '@request.auth.id != "" && (@request.auth.dahoot_info.role = "TEACHER" || @request.auth.dahoot_info.role = "ADMIN")',
+    updateRule: '@request.auth.id != "" && (@request.auth.dahoot_info.role = "TEACHER" || @request.auth.dahoot_info.role = "ADMIN")',
+    deleteRule: '@request.auth.id != "" && (@request.auth.dahoot_info.role = "ADMIN" || creator = @request.auth.id || creator = @request.auth.username || creator = @request.auth.email || creator = @request.auth.name || creator = @request.auth.dahoot_info.dahoot_username)'
+  });
+
   // 4. Setup 'dahoot_rooms' collection
   const roomsCol = await getOrCreateCollection('dahoot_rooms', {
     name: 'dahoot_rooms',
@@ -402,6 +446,9 @@ async function runSetup() {
     fields: [
       { name: 'code', type: 'text', required: true, min: 4, max: 4 },
       { name: 'game_id', type: 'relation', required: false, maxSelect: 1, collectionId: gamesCol.id, cascadeDelete: true },
+      { name: 'vocab_list_id', type: 'relation', required: false, maxSelect: 1, collectionId: vocabListsCol.id, cascadeDelete: true },
+      { name: 'vocab_questions', type: 'json', required: false },
+      { name: 'vocab_config', type: 'json', required: false },
       { name: 'current_question_index', type: 'number', required: false, noDecimal: true },
       { name: 'status', type: 'select', required: true, maxSelect: 1, values: ['LOBBY', 'QUESTION', 'LEADERBOARD', 'FINISHED', 'WRAP_UP'] },
       { name: 'current_question_start_time', type: 'text', required: false },
@@ -558,7 +605,72 @@ async function runSetup() {
     console.log("[Dahoot DB] Database already contains games: Skipping database seeding (use --erase to re-seed).");
   }
 
+  // 7b. Seed default vocabulary lists (if --erase or if dahoot_vocab_lists is empty)
+  const vocabCount = (await pb.collection('dahoot_vocab_lists').getList(1, 1)).totalItems;
+  if (isErase || vocabCount === 0) {
+    try {
+      const sampleVocabLists = [
+        {
+          title: 'Everyday Resilience & Mindset',
+          description: 'Core intermediate English vocabulary for growth mindset and daily challenges.',
+          creator: 'TeacherJake',
+          language: 'English',
+          translation_language: 'Thai',
+          cefr_level: 'B1',
+          subject: 'English',
+          entries: [
+            { id: 'v_0_resilient', term: 'resilient', definition: 'able to recover quickly from difficulties', translation: 'ยืดหยุ่น/ฟื้นตัวเร็ว' },
+            { id: 'v_1_persistent', term: 'persistent', definition: 'continuing firmly despite obstacles', translation: 'มุ่งมั่นไม่ย่อท้อ' },
+            { id: 'v_2_adaptable', term: 'adaptable', definition: 'able to adjust to new conditions easily', translation: 'ปรับตัวเก่ง' },
+            { id: 'v_3_setback', term: 'setback', definition: 'a problem that delays or reverses progress', translation: 'อุปสรรค' },
+            { id: 'v_4_curious', term: 'curious', definition: 'eager to learn or know more about something', translation: 'อยากรู้อยากเห็น' },
+            { id: 'v_5_collaborate', term: 'collaborate', definition: 'work jointly with others on an activity', translation: 'ร่วมมือกัน' }
+          ],
+          raw_text: [
+            'resilient: able to recover quickly from difficulties (ยืดหยุ่น/ฟื้นตัวเร็ว)',
+            'persistent: continuing firmly despite obstacles (มุ่งมั่นไม่ย่อท้อ)',
+            'adaptable: able to adjust to new conditions easily (ปรับตัวเก่ง)',
+            'setback: a problem that delays or reverses progress (อุปสรรค)',
+            'curious: eager to learn or know more about something (อยากรู้อยากเห็น)',
+            'collaborate: work jointly with others on an activity (ร่วมมือกัน)'
+          ].join('\n')
+        },
+        {
+          title: 'Scientific Method Essentials',
+          description: 'Key terms used when planning and explaining classroom science experiments.',
+          creator: 'TeacherJake',
+          language: 'English',
+          translation_language: 'Thai',
+          cefr_level: 'B2',
+          subject: 'Science',
+          entries: [
+            { id: 'v_0_hypothesis', term: 'hypothesis', definition: 'a testable prediction based on prior knowledge', translation: 'สมมติฐาน' },
+            { id: 'v_1_variable', term: 'variable', definition: 'any factor that can change in an experiment', translation: 'ตัวแปร' },
+            { id: 'v_2_evidence', term: 'evidence', definition: 'facts or observations supporting a conclusion', translation: 'หลักฐาน' },
+            { id: 'v_3_control', term: 'control', definition: 'a baseline group kept unchanged for comparison', translation: 'กลุ่มควบคุม' },
+            { id: 'v_4_analyze', term: 'analyze', definition: 'examine data carefully to find patterns', translation: 'วิเคราะห์' }
+          ],
+          raw_text: [
+            'hypothesis: a testable prediction based on prior knowledge (สมมติฐาน)',
+            'variable: any factor that can change in an experiment (ตัวแปร)',
+            'evidence: facts or observations supporting a conclusion (หลักฐาน)',
+            'control: a baseline group kept unchanged for comparison (กลุ่มควบคุม)',
+            'analyze: examine data carefully to find patterns (วิเคราะห์)'
+          ].join('\n')
+        }
+      ];
+
+      for (const list of sampleVocabLists) {
+        await pb.collection('dahoot_vocab_lists').create(list);
+      }
+      console.log(`\x1b[32m[Dahoot DB] Seeded ${sampleVocabLists.length} sample vocabulary lists!\x1b[0m`);
+    } catch (err) {
+      console.error("[Dahoot DB] Error seeding sample vocabulary lists:", err.message);
+    }
+  }
+
   console.log('\n\x1b[32m🎉 [Dahoot DB] Programmatic database setup complete!\x1b[0m');
+  console.log(`\x1b[36m🔑 [Dahoot DB] Teacher Invite Code: ${activeInviteCode}\x1b[0m`);
 }
 
 runSetup().catch((err) => {

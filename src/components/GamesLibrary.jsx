@@ -108,7 +108,8 @@ export function GamesLibrary({
   onShareGame,
   onHostGame,
   copiedGameId,
-  onBack
+  onBack,
+  sectionTabs = null
 }) {
   const gameFilters = useGameFilters({
     gamesList,
@@ -136,6 +137,8 @@ export function GamesLibrary({
           onAdminOpen={onAdminOpen}
           onLogout={onLogout}
         />
+
+        {sectionTabs}
 
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 24, flexWrap: 'wrap', gap: 16 }}>
           <div style={{ textAlign: 'left' }}>

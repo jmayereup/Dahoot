@@ -10,6 +10,9 @@ import { ProfileModal } from './ProfileModal';
 import { GenerateModal } from './GenerateModal';
 import { CopySuggestionModal } from './CopySuggestionModal';
 import { QuestionEditModal } from './QuestionEditModal';
+import { TeacherVocabLibrary } from './TeacherVocabLibrary';
+import { VocabListForm } from './VocabListForm';
+import { VocabPreviewModal } from './VocabPreviewModal';
 import { canEditGame as canEditGameUtil, canDeleteGame as canDeleteGameUtil } from '../utils/permissions';
 
 const AUTOGENERATE_ENABLED = false;
@@ -73,7 +76,18 @@ export function TeacherDashboard({
   userInfo = null,
   setUserInfo = null,
   onLogout = null,
-  startHosting = null
+  startHosting = null,
+  vocabLists = [],
+  vocabLoading = false,
+  vocabError = '',
+  setVocabError = () => {},
+  createVocabList = null,
+  updateVocabList = null,
+  deleteVocabList = null,
+  duplicateVocabList = null,
+  startHostingVocab = null,
+  editingVocabTarget = null,
+  clearEditingVocabTarget = null
 }) {
   const { confirm, ConfirmDialog } = useConfirm();
 
@@ -89,6 +103,22 @@ export function TeacherDashboard({
   const [previewLoading, setPreviewLoading] = useState(false);
   const [copiedGameId, setCopiedGameId] = useState('');
   const [copySuggestionGame, setCopySuggestionGame] = useState(null);
+
+  // Vocabulary section state
+  const [dashboardSection, setDashboardSection] = useState('quizzes'); // 'quizzes' | 'vocab'
+  const [isEditingVocab, setIsEditingVocab] = useState(false);
+  const [selectedVocabForEdit, setSelectedVocabForEdit] = useState(null);
+  const [previewVocabList, setPreviewVocabList] = useState(null);
+  const [copiedVocabId, setCopiedVocabId] = useState('');
+
+  useEffect(() => {
+    if (editingVocabTarget) {
+      setDashboardSection('vocab');
+      setSelectedVocabForEdit(editingVocabTarget);
+      setIsEditingVocab(true);
+      setVocabError('');
+    }
+  }, [editingVocabTarget, setVocabError]);
 
   // Preview inline question editing state (only for GameForm flow with 'temp' games)
   // Preview inline question editing state (for GameForm flow)
@@ -148,6 +178,74 @@ export function TeacherDashboard({
     navigator.clipboard.writeText(shareUrl)
       .then(() => { setCopiedGameId(game.id); setTimeout(() => setCopiedGameId(''), 2000); })
       .catch(err => console.error("Failed to copy share link:", err));
+  };
+
+  // ── Vocabulary List Handlers ──
+  const handleStartCreatingVocab = () => {
+    setVocabError('');
+    setSelectedVocabForEdit(null);
+    setIsEditingVocab(true);
+  };
+
+  const handleStartEditingVocab = (list, e) => {
+    if (e) e.stopPropagation();
+    setVocabError('');
+    setSelectedVocabForEdit(list);
+    setIsEditingVocab(true);
+  };
+
+  const handleCancelVocabForm = () => {
+    setIsEditingVocab(false);
+    setSelectedVocabForEdit(null);
+    setVocabError('');
+    if (clearEditingVocabTarget) clearEditingVocabTarget();
+    if (onFinishEditing && editingVocabTarget) onFinishEditing();
+  };
+
+  const handleSubmitVocabForm = async (data) => {
+    try {
+      if (selectedVocabForEdit) {
+        await updateVocabList(selectedVocabForEdit.id, data);
+      } else {
+        await createVocabList(data);
+      }
+      setIsEditingVocab(false);
+      setSelectedVocabForEdit(null);
+      if (clearEditingVocabTarget) clearEditingVocabTarget();
+      if (onFinishEditing && editingVocabTarget) onFinishEditing();
+    } catch (_err) {
+      // Error surfaced via vocabError state
+    }
+  };
+
+  const handleDeleteVocab = async (id, e) => {
+    if (e) e.stopPropagation();
+    const ok = await confirm({
+      title: 'Delete this vocabulary list?',
+      message: 'This action cannot be undone.',
+      confirmText: 'Delete List',
+      cancelText: 'Keep List',
+      variant: 'danger',
+      icon: '🗑️'
+    });
+    if (ok && deleteVocabList) {
+      await deleteVocabList(id);
+    }
+  };
+
+  const handleDuplicateVocab = async (list, e) => {
+    if (e) e.stopPropagation();
+    if (duplicateVocabList) {
+      await duplicateVocabList(list);
+    }
+  };
+
+  const handleShareVocab = (list, e) => {
+    if (e) e.stopPropagation();
+    const shareUrl = `${window.location.origin}${window.location.pathname}?vocab=${list.id}&openExternalBrowser=1`;
+    navigator.clipboard.writeText(shareUrl)
+      .then(() => { setCopiedVocabId(list.id); setTimeout(() => setCopiedVocabId(''), 2000); })
+      .catch(err => console.error('Failed to copy vocab share link:', err));
   };
 
   const handleStartCreatingGame = () => {
@@ -584,31 +682,114 @@ Important rules:
     );
   }
 
-  // ── Games Library View (Default) ──
+  // ── Vocabulary List Editing View ──
+  if (dashboardSection === 'vocab' && isEditingVocab) {
+    return (
+      <div className="app-container">
+        <VocabListForm
+          editingList={selectedVocabForEdit}
+          availableSubjects={availableSubjects}
+          availableCefrLevels={availableCefrLevels}
+          availableLanguages={availableLanguages}
+          currentUser={currentUser}
+          userInfo={userInfo}
+          loading={vocabLoading}
+          error={vocabError}
+          onSubmit={handleSubmitVocabForm}
+          onCancel={handleCancelVocabForm}
+        />
+        {ConfirmDialog}
+      </div>
+    );
+  }
+
+  const sectionTabs = (
+    <div className="flex items-center gap-2 mb-6 border-b border-slate-200 pb-3">
+      <button
+        type="button"
+        onClick={() => setDashboardSection('quizzes')}
+        className={`px-4 py-2 rounded-xl text-sm font-bold transition-all cursor-pointer ${
+          dashboardSection === 'quizzes'
+            ? 'bg-rose-500 text-white shadow-sm'
+            : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+        }`}
+      >
+        🎮 Quizzes ({gamesList.length})
+      </button>
+      <button
+        type="button"
+        onClick={() => setDashboardSection('vocab')}
+        className={`px-4 py-2 rounded-xl text-sm font-bold transition-all cursor-pointer ${
+          dashboardSection === 'vocab'
+            ? 'bg-teal-600 text-white shadow-sm'
+            : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+        }`}
+      >
+        🔤 Vocabulary Lists ({vocabLists.length})
+      </button>
+    </div>
+  );
+
+  // ── Games / Vocabulary Library View (Default) ──
   return (
     <>
-      <GamesLibrary
-        gamesList={gamesList}
-        availableSubjects={availableSubjects}
-        availableCefrLevels={availableCefrLevels}
-        availableLanguages={availableLanguages}
-        currentUser={currentUser}
-        userInfo={userInfo}
-        userRole={userRole}
-        canEditGame={canEditGame}
-        canDeleteGame={canDeleteGame}
-        onLogout={onLogout}
-        onProfileOpen={() => setIsProfileModalOpen(true)}
-        onAdminOpen={() => setIsAdminPanelOpen(true)}
-        onCreateGame={handleStartCreatingGame}
-        onEditGame={handleStartEditingGame}
-        onPreviewGame={startPreviewGame}
-        onCopyGame={handleCopyGame}
-        onDeleteGame={handleDeleteGame}
-        onShareGame={handleShareQuiz}
-        onHostGame={startHosting}
-        copiedGameId={copiedGameId}
-        onBack={() => setView('selection')}
+      {dashboardSection === 'vocab' ? (
+        <TeacherVocabLibrary
+          vocabLists={vocabLists}
+          availableSubjects={availableSubjects}
+          availableCefrLevels={availableCefrLevels}
+          currentUser={currentUser}
+          userInfo={userInfo}
+          userRole={userRole}
+          canEditList={canEditGame}
+          canDeleteList={canDeleteGame}
+          onLogout={onLogout}
+          onProfileOpen={() => setIsProfileModalOpen(true)}
+          onAdminOpen={() => setIsAdminPanelOpen(true)}
+          onCreateList={handleStartCreatingVocab}
+          onEditList={handleStartEditingVocab}
+          onPreviewList={(list) => setPreviewVocabList(list)}
+          onDuplicateList={handleDuplicateVocab}
+          onDeleteList={handleDeleteVocab}
+          onShareList={handleShareVocab}
+          onHostList={startHostingVocab}
+          copiedVocabId={copiedVocabId}
+          onBack={() => setView('selection')}
+          sectionTabs={sectionTabs}
+        />
+      ) : (
+        <GamesLibrary
+          gamesList={gamesList}
+          availableSubjects={availableSubjects}
+          availableCefrLevels={availableCefrLevels}
+          availableLanguages={availableLanguages}
+          currentUser={currentUser}
+          userInfo={userInfo}
+          userRole={userRole}
+          canEditGame={canEditGame}
+          canDeleteGame={canDeleteGame}
+          onLogout={onLogout}
+          onProfileOpen={() => setIsProfileModalOpen(true)}
+          onAdminOpen={() => setIsAdminPanelOpen(true)}
+          onCreateGame={handleStartCreatingGame}
+          onEditGame={handleStartEditingGame}
+          onPreviewGame={startPreviewGame}
+          onCopyGame={handleCopyGame}
+          onDeleteGame={handleDeleteGame}
+          onShareGame={handleShareQuiz}
+          onHostGame={startHosting}
+          copiedGameId={copiedGameId}
+          onBack={() => setView('selection')}
+          sectionTabs={sectionTabs}
+        />
+      )}
+
+      <VocabPreviewModal
+        isOpen={Boolean(previewVocabList)}
+        onClose={() => setPreviewVocabList(null)}
+        vocabList={previewVocabList}
+        canEdit={canEditGame(previewVocabList)}
+        onEditList={(list) => handleStartEditingVocab(list)}
       />
 
       <PreviewModal

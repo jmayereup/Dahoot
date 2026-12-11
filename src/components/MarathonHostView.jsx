@@ -543,7 +543,7 @@ export function MarathonHostView({
             hostChangeGame={hostChangeGame}
             gamesList={gamesList}
             roomCode={hostRoom.code}
-            gameTitle={gamesList?.find(g => g.id === hostRoom.game_id)?.title || 'Dahoot Game'}
+            gameTitle={gamesList?.find(g => g.id === hostRoom.game_id)?.title || (hostRoom.vocab_list_id ? 'Vocabulary Practice' : 'Dahoot Game')}
             isMarathon={true}
             currentGameId={hostRoom?.game_id}
           />

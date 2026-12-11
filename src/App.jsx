@@ -8,6 +8,9 @@ import { usePracticeGame } from './hooks/usePracticeGame';
 import { useMarathonGame } from './hooks/useMarathonGame';
 import { useMarathonHost } from './hooks/useMarathonHost';
 import { useMarathonPlayer } from './hooks/useMarathonPlayer';
+import { useVocabLists } from './hooks/useVocabLists';
+import { useVocabSoloPractice } from './hooks/useVocabSoloPractice';
+import { resolveRoomQuestions } from './utils/roomQuestions';
 import { useAdSense } from './hooks/useAdSense';
 import { LandingPageView } from './components/LandingPageView';
 import { ConfirmModal } from './components/ConfirmModal';
@@ -22,6 +25,8 @@ const PracticeView = lazy(() => import('./components/PracticeView').then(m => ({
 const MarathonView = lazy(() => import('./components/MarathonView').then(m => ({ default: m.MarathonView })));
 const MarathonHostView = lazy(() => import('./components/MarathonHostView').then(m => ({ default: m.MarathonHostView })));
 const MarathonPlayerView = lazy(() => import('./components/MarathonPlayerView').then(m => ({ default: m.MarathonPlayerView })));
+const VocabHostSetupView = lazy(() => import('./components/VocabHostSetupView').then(m => ({ default: m.VocabHostSetupView })));
+const VocabSoloView = lazy(() => import('./components/VocabSoloView').then(m => ({ default: m.VocabSoloView })));
 const PrivacyNotice = lazy(() =>
   import('./components/PrivacyNotice')
     .then(m => ({ default: m.PrivacyNotice || m.default }))
@@ -43,6 +48,8 @@ function ViewLoader({ message = "Loading view..." }) {
 function App() {
   const [view, setView] = useState('selection');
   const [selectedGameId, setSelectedGameId] = useState('');
+  const [selectedVocabId, setSelectedVocabId] = useState('');
+  const [activeLibraryTab, setActiveLibraryTab] = useState('quizzes');
   const [pocketbaseStatus, setPocketbaseStatus] = useState('checking');
   const [availableSubjects, setAvailableSubjects] = useState(['Math', 'Science', 'English', 'History', 'Geography', 'Foreign Languages', 'Other']);
   const [availableCefrLevels, setAvailableCefrLevels] = useState(['A1', 'A2', 'B1', 'B2', 'C1', 'C2']);
@@ -52,13 +59,19 @@ function App() {
   const [currentUser, setCurrentUser] = useState(pb.authStore.record);
   const [showSyncReset, setShowSyncReset] = useState(false);
 
-  // Extract shared quiz ID on mount to deep-link directly into the host setup view
+  // Extract shared quiz or vocab list ID on mount to deep-link directly into setup view
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const quizParam = params.get('quiz');
+    const vocabParam = params.get('vocab');
     if (quizParam) {
       setSelectedGameId(quizParam);
       setView('hostGame');
+      window.history.replaceState({}, document.title, window.location.pathname);
+    } else if (vocabParam) {
+      setSelectedVocabId(vocabParam);
+      setActiveLibraryTab('vocab');
+      setView('vocabSetup');
       window.history.replaceState({}, document.title, window.location.pathname);
     }
   }, []);
@@ -140,8 +153,11 @@ function App() {
   const marathonPlayer = useMarathonPlayer(view, setView, (roomId, playerId) => {
     playerGame.attemptReconnect(playerId, roomId);
   });
+  const vocabListsHook = useVocabLists(currentUser, teacherDashboard.userInfo);
+  const vocabSolo = useVocabSoloPractice(setView);
 
   const [editingReturnView, setEditingReturnView] = useState(null);
+  const [editingVocabTarget, setEditingVocabTarget] = useState(null);
 
   const handleEditGameFromHost = async (gameToEdit) => {
     if (!gameToEdit) return;
@@ -150,12 +166,21 @@ function App() {
     setView('teacher');
   };
 
+  const handleEditVocabFromSetup = (vocabToEdit) => {
+    if (!vocabToEdit) return;
+    setEditingReturnView('vocabSetup');
+    setEditingVocabTarget(vocabToEdit);
+    setView('teacher');
+  };
+
   const handleFinishEditingGame = () => {
     if (editingReturnView) {
       const returnTo = editingReturnView;
       setEditingReturnView(null);
+      setEditingVocabTarget(null);
       hostGame.refreshGames();
       hostGameSetup.reloadQuestions();
+      vocabListsHook.fetchVocabLists();
       setView(returnTo);
     }
   };
@@ -214,21 +239,8 @@ function App() {
           return (a.name || '').localeCompare(b.name || '') || a.id.localeCompare(b.id);
         });
 
-        // Fetch questions for the hosted game
-        const qList = await pb.collection('dahoot_questions').getFullList({
-          filter: pb.filter("game_id = {:gameId}", { gameId: room.game_id })
-        });
-        
-        // Order questions according to room.question_ids
-        let finalQuestions = qList;
-        if (room.question_ids && Array.isArray(room.question_ids) && room.question_ids.length > 0) {
-          const idMap = new Map(room.question_ids.map((id, index) => [id, index]));
-          finalQuestions = qList
-            .filter(q => idMap.has(q.id))
-            .sort((a, b) => idMap.get(a.id) - idMap.get(b.id));
-        } else {
-          finalQuestions.sort((a, b) => a.created.localeCompare(b.created));
-        }
+        // Fetch questions for the hosted game or vocabulary list
+        const finalQuestions = await resolveRoomQuestions(room);
 
         if (!isMounted) return;
 
@@ -306,6 +318,11 @@ function App() {
       setView('hostGame');
     };
 
+    const handleVocabClick = (vocabId) => {
+      setSelectedVocabId(vocabId);
+      setView('vocabSetup');
+    };
+
     return (
       <>
         <LandingPageView
@@ -322,6 +339,7 @@ function App() {
           setHasPinFromUrl={playerGame.setHasPinFromUrl}
           setView={setView}
           gamesList={hostGame.gamesList}
+          vocabLists={vocabListsHook.vocabLists}
           availableSubjects={availableSubjects}
           availableCefrLevels={availableCefrLevels}
           isAuthenticated={isAuthenticated}
@@ -331,6 +349,9 @@ function App() {
           selectedGameId={selectedGameId}
           setSelectedGameId={setSelectedGameId}
           onGameClick={handleGameClick}
+          onVocabClick={handleVocabClick}
+          activeLibraryTab={activeLibraryTab}
+          setActiveLibraryTab={setActiveLibraryTab}
         />
         <Suspense fallback={null}>
           <CookieConsent />
@@ -378,6 +399,55 @@ function App() {
           settingsRef={hostGameSetup.settingsRef}
           onEditGame={handleEditGameFromHost}
           reloadQuestions={hostGameSetup.reloadQuestions}
+        />
+        <Suspense fallback={null}>
+          <CookieConsent />
+        </Suspense>
+      </Suspense>
+    );
+  }
+
+  // 1c. VOCABULARY SETUP VIEW
+  if (view === 'vocabSetup' && selectedVocabId) {
+    const vocabList = vocabListsHook.vocabLists.find(v => v.id === selectedVocabId) || null;
+    return (
+      <Suspense fallback={<ViewLoader message="Loading vocabulary setup..." />}>
+        <VocabHostSetupView
+          selectedVocabId={selectedVocabId}
+          vocabList={vocabList}
+          loading={hostGame.loading || marathonHost.loading}
+          error={hostGame.error || marathonHost.error || practiceGame.error}
+          pocketbaseStatus={pocketbaseStatus}
+          onBack={() => setView('selection')}
+          startVocabHosting={hostGame.startVocabHosting}
+          startVocabMarathonHosting={marathonHost.startVocabMarathonHosting}
+          startVocabPracticeQuiz={practiceGame.startVocabPracticeQuiz}
+          startVocabSoloMode={vocabSolo.startVocabSoloMode}
+          currentUser={currentUser}
+          userInfo={teacherDashboard.userInfo}
+          onEditVocab={handleEditVocabFromSetup}
+        />
+        <Suspense fallback={null}>
+          <CookieConsent />
+        </Suspense>
+      </Suspense>
+    );
+  }
+
+  // 1d. VOCABULARY SOLO PRACTICE VIEW
+  if (view === 'vocabSolo' && vocabSolo.vocabList) {
+    return (
+      <Suspense fallback={<ViewLoader message="Loading vocabulary practice..." />}>
+        <VocabSoloView
+          vocabList={vocabSolo.vocabList}
+          soloMode={vocabSolo.soloMode}
+          soloConfig={vocabSolo.soloConfig}
+          sessionEntries={vocabSolo.sessionEntries}
+          sessionKey={vocabSolo.sessionKey}
+          onSwitchMode={vocabSolo.switchSoloMode}
+          onStartQuizMode={practiceGame.startVocabPracticeQuiz}
+          onRestart={vocabSolo.restartSoloSession}
+          onExit={vocabSolo.exitVocabSolo}
         />
         <Suspense fallback={null}>
           <CookieConsent />
@@ -546,6 +616,20 @@ function App() {
             setView('hostGame');
           }}
           onFinishEditing={handleFinishEditingGame}
+          vocabLists={vocabListsHook.vocabLists}
+          vocabLoading={vocabListsHook.loading}
+          vocabError={vocabListsHook.error}
+          setVocabError={vocabListsHook.setError}
+          createVocabList={vocabListsHook.createVocabList}
+          updateVocabList={vocabListsHook.updateVocabList}
+          deleteVocabList={vocabListsHook.deleteVocabList}
+          duplicateVocabList={vocabListsHook.duplicateVocabList}
+          startHostingVocab={(vocabId) => {
+            setSelectedVocabId(vocabId);
+            setView('vocabSetup');
+          }}
+          editingVocabTarget={editingVocabTarget}
+          clearEditingVocabTarget={() => setEditingVocabTarget(null)}
         />
         <Suspense fallback={null}>
           <CookieConsent />

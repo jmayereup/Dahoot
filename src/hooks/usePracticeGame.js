@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { pb } from '../pb';
 import { shuffleArray } from '../utils/shuffle';
 import { isAnswerCorrect } from '../utils/questionSchema';
+import { generateVocabQuestions } from '../utils/vocabQuestionGenerator';
 
 export function usePracticeGame(view, setView) {
   const [practiceState, setPracticeState] = useState('INTRO'); // 'INTRO' | 'QUESTION' | 'FEEDBACK' | 'ROUND_COMPLETE' | 'FINISHED'
@@ -92,6 +93,41 @@ export function usePracticeGame(view, setView) {
     }
   };
 
+  const startVocabPracticeQuiz = (vocabList, options = {}) => {
+    setError('');
+    if (!vocabList) {
+      setError('Please select a vocabulary list to practice.');
+      return;
+    }
+    const activeQuestions = generateVocabQuestions(vocabList.entries, options);
+    if (activeQuestions.length === 0) {
+      setError('This vocabulary list needs at least 2 terms to start a quiz.');
+      return;
+    }
+
+    setSelectedGame({
+      id: vocabList.id,
+      title: vocabList.title,
+      description: vocabList.description,
+      isVocab: true
+    });
+    setQuestionsQueue(activeQuestions);
+    setTotalQuestionsCount(activeQuestions.length);
+
+    setCurrentQuestionIdx(0);
+    setFailedQuestions([]);
+    setMasteredQuestionIds(new Set());
+    setFailedOnceIds(new Set());
+    setFirstTryCorrectCount(0);
+    setRoundNumber(1);
+    setScore(0);
+    setPlayerSelectedIdx(null);
+    setPlayerFeedback(null);
+
+    setPracticeState('INTRO');
+    setView('practice');
+  };
+
   const startPractice = (inputNickname) => {
     const name = inputNickname?.trim() || 'Student';
     setNickname(name);
@@ -171,9 +207,10 @@ export function usePracticeGame(view, setView) {
   };
 
   const exitPractice = () => {
+    const returnToVocab = Boolean(selectedGame?.isVocab);
     setSelectedGame(null);
     setQuestionsQueue([]);
-    setView('selection');
+    setView(returnToVocab ? 'vocabSetup' : 'selection');
   };
 
   return {
@@ -194,6 +231,7 @@ export function usePracticeGame(view, setView) {
     loading,
     firstTryCorrectCount,
     startSoloPractice,
+    startVocabPracticeQuiz,
     startPractice,
     submitAnswer,
     nextQuestion,

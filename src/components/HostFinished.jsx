@@ -160,6 +160,9 @@ export function HostFinished({
       }
     } else {
       setPlayAgainQuestions(questions);
+      const types = new Set();
+      questions.forEach(q => types.add(q.type || 'MULTIPLE_CHOICE'));
+      setPlayAgainSelectedQuestionTypes(Array.from(types));
     }
   };
 

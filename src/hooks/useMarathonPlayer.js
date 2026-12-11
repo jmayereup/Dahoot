@@ -41,9 +41,20 @@ export function useMarathonPlayer(view, setView, onStandardRoom) {
     ? currentLapQuestions[playerQuestionIndex]
     : null;
 
-  const loadAllQuestions = useCallback(async (questionIds) => {
+  const loadAllQuestions = useCallback(async (questionIds, roomOverride = null) => {
     if (!questionIds || questionIds.length === 0) return;
     try {
+      const targetRoom = roomOverride || playerRoomRef.current;
+      if (targetRoom?.vocab_list_id && Array.isArray(targetRoom?.vocab_questions) && targetRoom.vocab_questions.length > 0) {
+        const ordered = questionIds
+          .map(id => targetRoom.vocab_questions.find(q => q.id === id))
+          .filter(Boolean);
+        const finalList = ordered.length > 0 ? ordered : [...targetRoom.vocab_questions];
+        setAllQuestions(finalList);
+        setCurrentLapQuestions(finalList);
+        return;
+      }
+
       const filter = questionIds.map(id => pb.filter("id = {:id}", { id })).join(' || ');
       const questions = await pb.collection('dahoot_questions').getFullList({
         filter,
@@ -119,7 +130,7 @@ export function useMarathonPlayer(view, setView, onStandardRoom) {
 
       const lapIds = player.lap_question_ids || room.question_ids;
       if (lapIds?.length > 0) {
-        await loadAllQuestions(lapIds);
+        await loadAllQuestions(lapIds, room);
       }
 
       setView('marathonPlayer');
@@ -223,9 +234,17 @@ export function useMarathonPlayer(view, setView, onStandardRoom) {
           }
         });
 
-        const filter = newIds.map(id => pb.filter("id = {:id}", { id })).join(' || ');
-        const questions = await pb.collection('dahoot_questions').getFullList({ filter });
-        const ordered = newIds.map(id => questions.find(q => q.id === id)).filter(Boolean);
+        let ordered = [];
+        const currentRoom = playerRoomRef.current;
+        if (currentRoom?.vocab_list_id && Array.isArray(currentRoom?.vocab_questions) && currentRoom.vocab_questions.length > 0) {
+          ordered = newIds
+            .map(id => currentRoom.vocab_questions.find(q => q.id === id))
+            .filter(Boolean);
+        } else {
+          const filter = newIds.map(id => pb.filter("id = {:id}", { id })).join(' || ');
+          const questions = await pb.collection('dahoot_questions').getFullList({ filter });
+          ordered = newIds.map(id => questions.find(q => q.id === id)).filter(Boolean);
+        }
 
         setPlayerRecord(updatedPlayer);
         setAllQuestions(ordered);
@@ -300,7 +319,7 @@ export function useMarathonPlayer(view, setView, onStandardRoom) {
           const lapIds = updatedRoom.status === 'LOBBY'
             ? updatedRoom.question_ids
             : (playerRecordRef.current?.lap_question_ids || updatedRoom.question_ids);
-          await loadAllQuestions(lapIds);
+          await loadAllQuestions(lapIds, updatedRoom);
         }
 
         setPlayerRoom(updatedRoom);

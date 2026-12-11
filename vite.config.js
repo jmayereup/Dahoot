@@ -21,7 +21,20 @@ export default defineConfig(({ mode }) => {
         }
       }
     ],
+    resolve: {
+      dedupe: ['react', 'react-dom']
+    },
     optimizeDeps: {
+      include: [
+        'react',
+        'react-dom',
+        'react-dom/client',
+        'react/jsx-runtime',
+        'react/jsx-dev-runtime',
+        'lucide-react',
+        'framer-motion',
+        'qrcode'
+      ],
       // Exclude pocketbase from Vite's pre-bundling so our plugin runs on it during dev
       exclude: ['pocketbase']
     }

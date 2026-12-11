@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { pb } from '../pb';
 import { isAnswerCorrect } from '../utils/questionSchema';
+import { resolveRoomQuestions } from '../utils/roomQuestions';
 
 export function usePlayerGame(view, setView, onMarathonRoom) {
   const [joinPin, setJoinPin] = useState('');
@@ -69,19 +70,7 @@ export function usePlayerGame(view, setView, onMarathonRoom) {
       setLoading(true);
       const room = await pb.collection('dahoot_rooms').getOne(roomId);
       const player = await pb.collection('dahoot_players').getOne(playerId);
-      const qList = await pb.collection('dahoot_questions').getFullList({
-        filter: pb.filter("game_id = {:gameId}", { gameId: room.game_id })
-      });
-      
-      let finalQuestions = qList;
-      if (room.question_ids && Array.isArray(room.question_ids) && room.question_ids.length > 0) {
-        const idMap = new Map(room.question_ids.map((id, index) => [id, index]));
-        finalQuestions = qList
-          .filter(q => idMap.has(q.id))
-          .sort((a, b) => idMap.get(a.id) - idMap.get(b.id));
-      } else {
-        finalQuestions.sort((a, b) => a.created.localeCompare(b.created));
-      }
+      const finalQuestions = await resolveRoomQuestions(room);
       
       setPlayerRoom(room);
       setPlayerRecord(player);
@@ -169,19 +158,7 @@ export function usePlayerGame(view, setView, onMarathonRoom) {
     let isMounted = true;
     const loadQuestionsForRoom = async () => {
       try {
-        const qList = await pb.collection('dahoot_questions').getFullList({
-          filter: pb.filter("game_id = {:gameId}", { gameId: playerRoom.game_id })
-        });
-        
-        let finalQuestions = qList;
-        if (playerRoom.question_ids && Array.isArray(playerRoom.question_ids) && playerRoom.question_ids.length > 0) {
-          const idMap = new Map(playerRoom.question_ids.map((id, index) => [id, index]));
-          finalQuestions = qList
-            .filter(q => idMap.has(q.id))
-            .sort((a, b) => idMap.get(a.id) - idMap.get(b.id));
-        } else {
-          finalQuestions.sort((a, b) => a.created.localeCompare(b.created));
-        }
+        const finalQuestions = await resolveRoomQuestions(playerRoom);
         if (isMounted) {
           setPlayerQuestions(finalQuestions);
         }
@@ -194,7 +171,7 @@ export function usePlayerGame(view, setView, onMarathonRoom) {
     return () => {
       isMounted = false;
     };
-  }, [playerRoom?.game_id, JSON.stringify(playerRoom?.question_ids)]);
+  }, [playerRoom?.game_id, playerRoom?.vocab_list_id, JSON.stringify(playerRoom?.question_ids), JSON.stringify(playerRoom?.vocab_questions)]);
 
   // Player Timer Control
   useEffect(() => {
@@ -274,19 +251,7 @@ export function usePlayerGame(view, setView, onMarathonRoom) {
         });
       }
 
-      const qList = await pb.collection('dahoot_questions').getFullList({
-        filter: pb.filter("game_id = {:gameId}", { gameId: room.game_id })
-      });
-      
-      let finalQuestions = qList;
-      if (room.question_ids && Array.isArray(room.question_ids) && room.question_ids.length > 0) {
-        const idMap = new Map(room.question_ids.map((id, index) => [id, index]));
-        finalQuestions = qList
-          .filter(q => idMap.has(q.id))
-          .sort((a, b) => idMap.get(a.id) - idMap.get(b.id));
-      } else {
-        finalQuestions.sort((a, b) => a.created.localeCompare(b.created));
-      }
+      const finalQuestions = await resolveRoomQuestions(room);
       
       localStorage.setItem('dahoot_player_id', player.id);
       localStorage.setItem('dahoot_room_id', room.id);

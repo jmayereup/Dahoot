@@ -50,8 +50,9 @@ export function EnhancedGameFilters({
             style={{
               padding: '12px 8px', fontSize: '0.95rem', fontWeight: 700,
               color: libraryTab === 'all' ? 'var(--accent-light)' : 'var(--text-secondary)',
+              borderTop: 'none', borderLeft: 'none', borderRight: 'none',
               borderBottom: libraryTab === 'all' ? '3px solid var(--accent-light)' : '3px solid transparent',
-              background: 'none', border: 'none', cursor: 'pointer', marginBottom: '-2px',
+              background: 'none', cursor: 'pointer', marginBottom: '-2px',
               transition: 'all 0.2s ease', display: 'flex', alignItems: 'center', gap: '6px'
             }}
           >
@@ -62,8 +63,9 @@ export function EnhancedGameFilters({
             style={{
               padding: '12px 8px', fontSize: '0.95rem', fontWeight: 700,
               color: libraryTab === 'my' ? 'var(--accent-light)' : 'var(--text-secondary)',
+              borderTop: 'none', borderLeft: 'none', borderRight: 'none',
               borderBottom: libraryTab === 'my' ? '3px solid var(--accent-light)' : '3px solid transparent',
-              background: 'none', border: 'none', cursor: 'pointer', marginBottom: '-2px',
+              background: 'none', cursor: 'pointer', marginBottom: '-2px',
               transition: 'all 0.2s ease', display: 'flex', alignItems: 'center', gap: '6px'
             }}
           >
