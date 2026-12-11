@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import { ArrowLeft, Layers, Grid2X2, CheckCircle2, Keyboard, Users, Zap } from 'lucide-react';
 import { SchoolFooter } from './SchoolFooter';
 import { VocabPreviewModal } from './VocabPreviewModal';
@@ -32,6 +32,15 @@ export function VocabHostSetupView({
   const entries = useMemo(() => normalizeVocabEntries(vocabList?.entries), [vocabList]);
   const translationsAvailable = useMemo(() => hasTranslations(entries), [entries]);
   const translationCount = useMemo(() => entries.filter(e => Boolean(e.translation)).length, [entries]);
+
+  useEffect(() => {
+    if (vocabList?.title) {
+      document.title = `${vocabList.title} — Dahoot Vocabulary`;
+    }
+    return () => {
+      document.title = 'Dahoot — Real-time Quiz Platform';
+    };
+  }, [vocabList?.title]);
 
   if (!vocabList) {
     return (

@@ -144,6 +144,34 @@ server {
     add_header X-Content-Type-Options "nosniff" always;
     add_header X-XSS-Protection "1; mode=block" always;
 
+    # Dynamic OpenGraph previews for LINE, Facebook, etc. on ?vocab= and ?quiz= links
+    location = / {
+        set $og_bot 0;
+        if ($http_user_agent ~* "(Line|facebookexternalhit|Facebot|Twitterbot|Slackbot|Discordbot|TelegramBot|WhatsApp|LinkedInBot)") {
+            set $og_bot 1;
+        }
+        if ($args ~* "(^|&)(vocab|quiz)=[^&]+") {
+            set $og_bot "${og_bot}1";
+        }
+        if ($og_bot = "11") {
+            return 418;
+        }
+        root /opt/dahoot/dist;
+        try_files /index.html =404;
+    }
+
+    error_page 418 = @og_share;
+
+    location @og_share {
+        proxy_pass http://127.0.0.1:8090/api/dahoot/og$is_args$args;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Host $host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    }
+
     # Frontend static files
     location / {
         root /opt/dahoot/dist;
