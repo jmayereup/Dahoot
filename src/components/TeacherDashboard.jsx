@@ -49,6 +49,7 @@ export function TeacherDashboard({
   startImporting,
   cancelImporting,
   saveImportedQuestions,
+  parseImportPayload,
   parseAndValidateQuestions,
   mcCorrectAnswer, setMcCorrectAnswer,
   mcDistractors, updateMcDistractor,
@@ -103,6 +104,7 @@ export function TeacherDashboard({
   const [previewLoading, setPreviewLoading] = useState(false);
   const [copiedGameId, setCopiedGameId] = useState('');
   const [copySuggestionGame, setCopySuggestionGame] = useState(null);
+  const [highlightMissingFields, setHighlightMissingFields] = useState(false);
 
   // Vocabulary section state
   const [dashboardSection, setDashboardSection] = useState('quizzes'); // 'quizzes' | 'vocab'
@@ -249,6 +251,7 @@ export function TeacherDashboard({
   };
 
   const handleStartCreatingGame = () => {
+    setHighlightMissingFields(false);
     startCreatingGame();
     setPreviewGame({ id: 'temp', title: 'New Dahoot' });
     setPreviewQuestions([]);
@@ -256,6 +259,7 @@ export function TeacherDashboard({
 
   const handleStartEditingGame = async (game, e) => {
     if (e) e.stopPropagation();
+    setHighlightMissingFields(false);
     await startEditingGame(game, e);
     setPreviewGame(game);
     setPreviewLoading(true);
@@ -274,6 +278,7 @@ export function TeacherDashboard({
   const handleSubmitGame = async (e) => {
     e.preventDefault();
     const createdGame = await saveGame(e, previewQuestions);
+    setHighlightMissingFields(false);
     if (createdGame) {
       setPreviewGame(createdGame);
     } else {
@@ -560,34 +565,71 @@ Important rules:
 
   const handleSaveImportedQuestions = async (e) => {
     e.preventDefault();
+    setError('');
     const gameToPreview = selectedGame;
-    if (gameToPreview && gameToPreview.id === 'temp') {
-      let parsed;
-      try {
-        parsed = parseAndValidateQuestions(importText);
-        try {
-          let clean = importText.trim();
-          if (clean.startsWith('```json')) clean = clean.substring(7);
-          else if (clean.startsWith('```')) clean = clean.substring(3);
-          if (clean.endsWith('```')) clean = clean.substring(0, clean.length - 3);
-          const rawObj = JSON.parse(clean.trim());
-          if (rawObj?.description && !gameDescription?.trim()) {
-            setGameDescription(rawObj.description.trim());
-          }
-        } catch (_) {}
-      } catch (err) {
-        setError(err.message);
-        return;
+
+    let parsedPayload;
+    try {
+      parsedPayload = parseImportPayload(importText);
+    } catch (err) {
+      setError(err.message);
+      return;
+    }
+
+    const { questions: parsed, title: importedTitle, description: importedDescription } = parsedPayload;
+    const currentTitle = (gameTitle || '').trim();
+    const currentDescription = (gameDescription || '').trim();
+    const titleWillOverwrite = Boolean(importedTitle && currentTitle && importedTitle !== currentTitle);
+    const descWillOverwrite = Boolean(importedDescription && currentDescription && importedDescription !== currentDescription);
+
+    let shouldApplyTitle = Boolean(importedTitle && !currentTitle);
+    let shouldApplyDescription = Boolean(importedDescription && !currentDescription);
+
+    if (titleWillOverwrite || descWillOverwrite) {
+      let confirmTitle;
+      let confirmMessage;
+
+      if (titleWillOverwrite && descWillOverwrite) {
+        confirmTitle = 'Overwrite Title & Description?';
+        confirmMessage = `The imported JSON includes a title and description that differ from your current values. Overwrite them?\n\nTitle: "${importedTitle}"\nDescription: "${importedDescription}"`;
+      } else if (titleWillOverwrite) {
+        confirmTitle = 'Overwrite Existing Title?';
+        confirmMessage = `Replace your current title with the imported title?\n\nTitle: "${importedTitle}"`;
+      } else {
+        confirmTitle = 'Overwrite Existing Description?';
+        confirmMessage = `Replace your current description with the imported description?\n\nDescription: "${importedDescription}"`;
       }
+
+      const ok = await confirm({
+        title: confirmTitle,
+        message: confirmMessage,
+        confirmText: 'Overwrite',
+        cancelText: 'Keep Existing',
+        variant: 'warning',
+        icon: '📝'
+      });
+
+      if (ok) {
+        if (titleWillOverwrite) shouldApplyTitle = true;
+        if (descWillOverwrite) shouldApplyDescription = true;
+      }
+    }
+
+    if (gameToPreview && gameToPreview.id === 'temp') {
       const newQs = parsed.map((q, idx) => ({ id: 'local_' + (Date.now() + idx), text: q.text, options: q.options, type: q.type }));
       setPreviewQuestions(prev => [...prev, ...newQs]);
       cancelImporting();
       setSelectedGame(null);
     } else {
-      await saveImportedQuestions(e);
+      const saved = await saveImportedQuestions(e);
+      if (!saved) return;
       setSelectedGame(null);
       if (gameToPreview) startPreviewGame(gameToPreview);
     }
+
+    if (shouldApplyTitle) setGameTitle(importedTitle);
+    if (shouldApplyDescription) setGameDescription(importedDescription);
+    setHighlightMissingFields(true);
   };
 
   // ── Disabled User Block ──
@@ -646,8 +688,10 @@ Important rules:
           setShowCefrTips={() => {}}
           previewQuestions={previewQuestions}
           previewLoading={previewLoading}
+          highlightMissingFields={highlightMissingFields}
           onSubmit={handleSubmitGame}
           onCancel={() => {
+            setHighlightMissingFields(false);
             cancelEditingGame();
             setPreviewGame(null);
             setPreviewQuestions([]);
@@ -657,7 +701,7 @@ Important rules:
           onEditQuestion={(q) => openPreviewEditQuestion(q)}
           onDeleteQuestion={(id) => deletePreviewQuestion(id)}
           onGenerate={AUTOGENERATE_ENABLED ? () => requireFieldsOrWarn(() => setIsGenModalOpen(true)) : null}
-          onImport={() => requireFieldsOrWarn(() => { setSelectedGame(selectedGameForEdit || previewGame); startImporting(); })}
+          onImport={() => { setSelectedGame(selectedGameForEdit || previewGame); startImporting(); }}
         />
         <QuestionEditModal
           isOpen={Boolean(previewEditingQuestion)}

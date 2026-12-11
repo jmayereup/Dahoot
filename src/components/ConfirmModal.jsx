@@ -178,7 +178,8 @@ export function ConfirmModal({
               color: 'var(--text-secondary)',
               fontSize: '0.95rem',
               lineHeight: 1.5,
-              marginBottom: '24px'
+              marginBottom: '24px',
+              whiteSpace: 'pre-line'
             }}
           >
             {message}

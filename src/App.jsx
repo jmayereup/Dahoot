@@ -598,6 +598,7 @@ function App() {
           startImporting={teacherDashboard.startImporting}
           cancelImporting={teacherDashboard.cancelImporting}
           saveImportedQuestions={teacherDashboard.saveImportedQuestions}
+          parseImportPayload={teacherDashboard.parseImportPayload}
           parseAndValidateQuestions={teacherDashboard.parseAndValidateQuestions}
 
           availableSubjects={availableSubjects}

@@ -550,8 +550,8 @@ export function useTeacherDashboard(view, currentUser) {
     setError('');
   };
 
-  const parseAndValidateQuestions = (text) => {
-    let parsed;
+  const parseImportPayload = (text) => {
+    let raw;
     let cleanText = (text || '').trim();
     if (cleanText.startsWith('```json')) cleanText = cleanText.substring(7);
     else if (cleanText.startsWith('```')) cleanText = cleanText.substring(3);
@@ -559,13 +559,13 @@ export function useTeacherDashboard(view, currentUser) {
     cleanText = cleanText.trim();
 
     try {
-      parsed = JSON.parse(cleanText);
+      raw = JSON.parse(cleanText);
     } catch (err) {
       const jsonMatch = cleanText.match(/[\{\[][\s\S]*[\}\]]/);
       if (jsonMatch) {
         try {
-          parsed = JSON.parse(jsonMatch[0]);
-        } catch (innerErr) {
+          raw = JSON.parse(jsonMatch[0]);
+        } catch (_innerErr) {
           throw new Error('Invalid JSON: ' + err.message);
         }
       } else {
@@ -573,8 +573,15 @@ export function useTeacherDashboard(view, currentUser) {
       }
     }
 
-    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) && Array.isArray(parsed.questions)) {
-      parsed = parsed.questions;
+    let title = '';
+    let description = '';
+    let parsed = raw;
+    if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+      title = typeof raw.title === 'string' ? raw.title.trim() : '';
+      description = typeof raw.description === 'string' ? raw.description.trim() : '';
+      if (Array.isArray(raw.questions)) {
+        parsed = raw.questions;
+      }
     }
 
     if (!Array.isArray(parsed)) {
@@ -640,8 +647,10 @@ export function useTeacherDashboard(view, currentUser) {
         }
       }
     }
-    return parsed;
+    return { questions: parsed, title, description };
   };
+
+  const parseAndValidateQuestions = (text) => parseImportPayload(text).questions;
 
   const saveImportedQuestions = async (e) => {
     e.preventDefault();
@@ -649,7 +658,7 @@ export function useTeacherDashboard(view, currentUser) {
 
     if (!importText.trim()) {
       setError('Please provide questions in the text area.');
-      return;
+      return false;
     }
 
     try {
@@ -669,9 +678,11 @@ export function useTeacherDashboard(view, currentUser) {
       setIsImporting(false);
       setImportText('');
       await fetchQuestions(selectedGame.id);
+      return true;
     } catch (err) {
       console.error("Error bulk saving questions:", err);
       setError(err.message || 'Failed to save imported questions.');
+      return false;
     } finally {
       setLoading(false);
     }
@@ -763,6 +774,7 @@ export function useTeacherDashboard(view, currentUser) {
     saveQuestion,
     deleteQuestion,
 
+    parseImportPayload,
     parseAndValidateQuestions,
     refreshList: () => selectedGame ? fetchQuestions(selectedGame.id) : fetchGames()
   };

@@ -188,7 +188,7 @@
 
       <h2>JSON Format</h2>
       <p style="color: var(--text-secondary); margin-bottom: 20px;">
-        Import questions as a JSON array. Each object must have <code>type</code>, <code>text</code>, and <code>options</code> fields. The supported types are <code>MULTIPLE_CHOICE</code>, <code>SORTING</code>, <code>DRAG_DROP</code>, <code>DROP_DOWN</code>, <code>CATEGORIZE</code>, and <code>DISCUSSION</code>.
+        Import questions as a JSON object with optional <code>title</code> and <code>description</code> strings plus a <code>questions</code> array (or as a plain JSON array of question objects). Each question object must have <code>type</code>, <code>text</code>, and <code>options</code> fields. The supported types are <code>MULTIPLE_CHOICE</code>, <code>SORTING</code>, <code>DRAG_DROP</code>, <code>DROP_DOWN</code>, <code>CATEGORIZE</code>, and <code>DISCUSSION</code>.
       </p>
 
       <!-- 1. MC -->
@@ -320,36 +320,49 @@
 
       <h2>Complete Import Example</h2>
       <p style="color: var(--text-secondary); margin-bottom: 16px;">
-        Paste a JSON array like this into the import textarea:
+        Paste a JSON object like this into the import textarea (a plain JSON array of questions also works):
       </p>
-      <pre style="max-height: 400px;"><button class="copy-btn" onclick="copyText(this)">Copy</button><code>[
-  {
-    "type": "MULTIPLE_CHOICE",
-    "text": "What is the capital of France?",
-    "options": {
-      "correct_answer": "Paris",
-      "distractors": ["Berlin", "London", "Rome"]
+      <pre style="max-height: 400px;"><button class="copy-btn" onclick="copyText(this)">Copy</button><code>{
+  "title": "General Knowledge Warm-Up",
+  "description": "A short mix of geography and number ordering questions.",
+  "questions": [
+    {
+      "type": "MULTIPLE_CHOICE",
+      "text": "What is the capital of France?",
+      "options": {
+        "correct_answer": "Paris",
+        "distractors": ["Berlin", "London", "Rome"]
+      }
+    },
+    {
+      "type": "SORTING",
+      "text": "Sort these numbers from lowest to highest.",
+      "options": {
+        "correct_sequence": ["Five", "Ten", "Fifteen", "Twenty"]
+      }
     }
-  },
-  {
-    "type": "SORTING",
-    "text": "Sort these numbers from lowest to highest.",
-    "options": {
-      "correct_sequence": ["Five", "Ten", "Fifteen", "Twenty"]
-    }
-  }
-]</code></pre>
+  ]
+}</code></pre>
 
       <h2>AI Prompt Template</h2>
       <div class="alert" style="background: rgba(168, 85, 247, 0.08); border-color: var(--accent); margin-bottom: 24px;">
         <strong>💎 Pre-configured Gemini Skill:</strong> Use the <a href="https://gemini.google.com/customize/skills/d/18ZESHdzKuk0XOKvr8MkQ-WxJn-u8B1RP?usp=sharing" target="_blank" rel="noopener noreferrer" style="color: var(--accent-light); text-decoration: underline; font-weight: 600;">Dahoot Quiz Generator Skill</a> to generate questions directly in JSON format — no setup needed. After adding the skill for the first time, open a new Gemini chat and invoke it with <code>@dahoot-quiz-generator</code>.
       </div>
       <div class="alert" style="background: rgba(168, 85, 247, 0.08); border-color: var(--accent); margin-bottom: 24px;">
-        <strong>💡 Manual prompt:</strong> Copy the prompt below and use it with ChatGPT, Claude, Gemini, or any LLM to generate questions as a JSON array ready for import.
+        <strong>💡 Manual prompt:</strong> Copy the prompt below and use it with ChatGPT, Claude, Gemini, or any LLM to generate a JSON object with <code>title</code>, <code>description</code>, and <code>questions</code> ready for import.
       </div>
-      <pre style="max-height: 500px;"><button class="copy-btn" onclick="copyText(this)">Copy</button><code>You are a quiz question generator. Output ONLY a raw JSON array matching the schemas below, with no conversational text, no markdown codeblocks, no wrapping.
+      <pre style="max-height: 500px;"><button class="copy-btn" onclick="copyText(this)">Copy</button><code>You are a quiz question generator. Output ONLY a single raw JSON object matching the schema below, with no conversational text, no markdown codeblocks, no wrapping.
 
-Generate questions for: [SPECIFY SUBJECT, LANGUAGE LEVEL, AND TOPIC HERE]
+Generate a quiz for: [SPECIFY SUBJECT, LANGUAGE LEVEL, AND TOPIC HERE]
+
+Top-level JSON schema:
+{
+  "title": "Short, clear quiz title",
+  "description": "Brief 1-2 sentence description of the quiz",
+  "questions": [
+    // Array of question objects using the schemas below
+  ]
+}
 
 Question type schemas:
 
@@ -420,7 +433,7 @@ Question type schemas:
   }
 }
 
-Return ONLY a valid JSON array of question objects. No other text.</code></pre>
+Return ONLY a single valid JSON object with "title", "description", and "questions". No other text.</code></pre>
     </main>
   </div>
 

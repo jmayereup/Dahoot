@@ -19,6 +19,7 @@ export function GameForm({
   setShowCefrTips,
   previewQuestions,
   previewLoading,
+  highlightMissingFields = false,
   onSubmit,
   onCancel,
   onAddQuestion,
@@ -27,6 +28,24 @@ export function GameForm({
   onGenerate,
   onImport
 }) {
+  const missingTitle = highlightMissingFields && !gameTitle?.trim();
+  const missingDescription = highlightMissingFields && !gameDescription?.trim();
+  const missingCreator = highlightMissingFields && !gameCreator?.trim();
+  const missingLanguage = highlightMissingFields && (!gameLanguage?.trim() || gameLanguage === 'Select Language...');
+  const missingCefr = highlightMissingFields && !gameCefrLevel;
+  const missingSubject = highlightMissingFields && !gameSubject;
+
+  const missingLabels = [
+    missingTitle && 'Game Title',
+    missingDescription && 'Description',
+    missingCreator && 'Creator / Author',
+    missingLanguage && 'Language',
+    missingCefr && 'CEFR Level',
+    missingSubject && 'Subject'
+  ].filter(Boolean);
+
+  const highlightClass = '!border-amber-400 !bg-amber-50/70 ring-2 ring-amber-300/50';
+
   return (
     <div className="app-container">
       <div className="panel panel-large animate-join-focus" style={{ textAlign: 'left' }}>
@@ -50,12 +69,21 @@ export function GameForm({
           </div>
         )}
 
+        {missingLabels.length > 0 && (
+          <div className="mb-5 px-4 py-3 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 text-sm font-medium">
+            ⚠️ Questions imported! Please set the highlighted {missingLabels.length === 1 ? 'field' : 'fields'} before saving: <strong>{missingLabels.join(', ')}</strong>.
+          </div>
+        )}
+
         <form onSubmit={onSubmit}>
           <div className="form-group">
-            <label className="form-label">Game Title *</label>
+            <label className="form-label">
+              Game Title *
+              {missingTitle && <span className="ml-1.5 text-xs font-semibold text-amber-600">(please set)</span>}
+            </label>
             <input
               type="text"
-              className="form-input"
+              className={`form-input ${missingTitle ? highlightClass : ''}`}
               placeholder="e.g. World History Trivia"
               value={gameTitle}
               onChange={(e) => setGameTitle(e.target.value)}
@@ -66,9 +94,12 @@ export function GameForm({
           </div>
 
           <div className="form-group">
-            <label className="form-label">Description *</label>
+            <label className="form-label">
+              Description *
+              {missingDescription && <span className="ml-1.5 text-xs font-semibold text-amber-600">(please set)</span>}
+            </label>
             <textarea
-              className="form-input"
+              className={`form-input ${missingDescription ? highlightClass : ''}`}
               placeholder="e.g. 10 questions covering major historical events of the 20th century."
               value={gameDescription}
               onChange={(e) => setGameDescription(e.target.value)}
@@ -79,9 +110,12 @@ export function GameForm({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-4">
             <div className="form-group">
-              <label className="form-label">Creator / Author *</label>
+              <label className="form-label">
+                Creator / Author *
+                {missingCreator && <span className="ml-1.5 text-xs font-semibold text-amber-600">(please select)</span>}
+              </label>
               <select
-                className="form-input"
+                className={`form-input ${missingCreator ? highlightClass : ''}`}
                 value={gameCreator}
                 onChange={(e) => setGameCreator(e.target.value)}
                 disabled={loading}
@@ -100,9 +134,12 @@ export function GameForm({
             </div>
 
             <div className="form-group">
-              <label className="form-label">Language *</label>
+              <label className="form-label">
+                Language *
+                {missingLanguage && <span className="ml-1.5 text-xs font-semibold text-amber-600">(please select)</span>}
+              </label>
               <select
-                className="form-input"
+                className={`form-input ${missingLanguage ? highlightClass : ''}`}
                 value={gameLanguage}
                 onChange={(e) => setGameLanguage(e.target.value)}
                 disabled={loading}
@@ -120,7 +157,10 @@ export function GameForm({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-4 items-start">
             <div className="form-group">
               <div className="flex justify-between items-center min-h-[28px]">
-                <label className="form-label">CEFR Language Level *</label>
+                <label className="form-label">
+                  CEFR Language Level *
+                  {missingCefr && <span className="ml-1.5 text-xs font-semibold text-amber-600">(please select)</span>}
+                </label>
                 <button
                   type="button"
                   onClick={() => setShowCefrTips(!showCefrTips)}
@@ -142,7 +182,7 @@ export function GameForm({
                 </button>
               </div>
               <select
-                className="form-input"
+                className={`form-input ${missingCefr ? highlightClass : ''}`}
                 value={gameCefrLevel}
                 onChange={(e) => setGameCefrLevel(e.target.value)}
                 disabled={loading}
@@ -166,10 +206,13 @@ export function GameForm({
 
             <div className="form-group self-stretch">
               <div className="flex justify-between items-center min-h-[28px]">
-                <label className="form-label">Subject *</label>
+                <label className="form-label">
+                  Subject *
+                  {missingSubject && <span className="ml-1.5 text-xs font-semibold text-amber-600">(please select)</span>}
+                </label>
               </div>
               <select
-                className="form-input"
+                className={`form-input ${missingSubject ? highlightClass : ''}`}
                 value={gameSubject}
                 onChange={(e) => setGameSubject(e.target.value)}
                 disabled={loading}
