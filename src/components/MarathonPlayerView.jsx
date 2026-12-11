@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { QuestionInteraction } from './QuestionInteraction';
 import { ConfirmModal } from './ConfirmModal';
+import { LobbyVocabReview } from './LobbyVocabReview';
 
 export function MarathonPlayerView({
   playerRoom,
@@ -124,16 +125,19 @@ export function MarathonPlayerView({
         )}
 
         {!isFinished && playerRoom.status === 'LOBBY' && (
-          <div style={{ padding: '32px 20px', textAlign: 'center' }}>
+          <div style={{ padding: playerRoom.vocab_list_id ? '16px 8px' : '32px 20px', textAlign: 'center' }}>
             <div style={{ fontSize: '3rem', marginBottom: '12px' }}>🏃</div>
             <h2 style={{ fontSize: '1.8rem', marginBottom: '8px' }}>You're in!</h2>
             <p className="waiting-message" style={{ marginBottom: '4px' }}>
               See your nickname <strong>{playerRecord.name}</strong> on the projector.
             </p>
-            <p style={{ color: 'var(--text-muted)', fontSize: '0.95rem', marginBottom: '24px' }}>
+            <p style={{ color: 'var(--text-muted)', fontSize: '0.95rem', marginBottom: playerRoom.vocab_list_id ? '16px' : '24px' }}>
               Waiting for the host to start the marathon…
             </p>
-            <div className="spinner" style={{ width: '32px', height: '32px', borderWidth: '3px', margin: '0 auto 24px' }} />
+            <div className="spinner" style={{ width: '32px', height: '32px', borderWidth: '3px', margin: playerRoom.vocab_list_id ? '0 auto 12px' : '0 auto 24px' }} />
+            {playerRoom.vocab_list_id && (
+              <LobbyVocabReview vocabListId={playerRoom.vocab_list_id} />
+            )}
           </div>
         )}
 

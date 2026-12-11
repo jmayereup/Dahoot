@@ -50,6 +50,7 @@ export function PlayerView({
         {playerRoom.status === 'LOBBY' && (
           <PlayerLobby
             playerRecord={playerRecord}
+            vocabListId={playerRoom.vocab_list_id}
             exitGame={exitGame}
           />
         )}
