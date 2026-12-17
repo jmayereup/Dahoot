@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { OPTION_CLASSES, BUCKET_COLORS } from '../constants';
 import { splitBracketTokens, getBlankIndex, getBracketInner, splitCurlyTokens, getCurlyIndex, getCurlyInner } from '../utils/blankParsing';
 import { ConfirmModal } from './ConfirmModal';
@@ -11,16 +11,106 @@ export function HostQuestion({
   hostTimeLeft,
   answeredCount,
   hostPlayers,
+  activePlayers,
+  inactivePlayers = [],
+  flaggedPlayers = [],
+  isTimerPaused = false,
+  effectiveTimerLimit = 20,
+  timerBonusSeconds = 0,
   hostShowLeaderboard,
   hostCancelTimer,
   hostRestoreTimer,
+  hostPauseTimer,
+  hostResumeTimer,
+  hostAddTime,
+  hostSoftBootPlayers,
   timerDuration,
   configuredTimerDuration,
   roomCode,
-  hostEndGame
+  hostEndGame,
+  onOpenRoster,
+  isModalOpen = false
 }) {
   const type = activeQuestion.type || 'MULTIPLE_CHOICE';
   const [showStopConfirm, setShowStopConfirm] = useState(false);
+
+  const effectiveActivePlayers = activePlayers || hostPlayers;
+  const activePlayersCount = effectiveActivePlayers.length;
+  const answeredActiveCount = activePlayers
+    ? effectiveActivePlayers.filter((p) => p.last_answered_index === qIndex).length
+    : answeredCount;
+
+  const flaggedUnansweredPlayers = useMemo(
+    () => flaggedPlayers.filter((p) => p.last_answered_index !== qIndex),
+    [flaggedPlayers, qIndex]
+  );
+
+  // Keyboard shortcuts for host at the board
+  useEffect(() => {
+    const handleKeyDown = (e) => {
+      if (showStopConfirm || isModalOpen) return;
+      const tag = e.target?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.target?.isContentEditable) {
+        return;
+      }
+
+      if (e.code === 'Space' || e.key === 'Enter') {
+        e.preventDefault();
+        hostShowLeaderboard();
+      } else if ((e.key === 'p' || e.key === 'P') && timerDuration > 0) {
+        e.preventDefault();
+        if (isTimerPaused) {
+          hostResumeTimer?.();
+        } else {
+          hostPauseTimer?.();
+        }
+      } else if ((e.key === '+' || e.key === '=') && timerDuration > 0) {
+        e.preventDefault();
+        hostAddTime?.(15);
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [
+    showStopConfirm,
+    isModalOpen,
+    hostShowLeaderboard,
+    timerDuration,
+    isTimerPaused,
+    hostPauseTimer,
+    hostResumeTimer,
+    hostAddTime
+  ]);
+
+  const isUnlimited = timerDuration === 0 || hostTimeLeft === null;
+  const ringRadius = 42;
+  const ringCircumference = 2 * Math.PI * ringRadius;
+  const timeRatio =
+    !isUnlimited && effectiveTimerLimit > 0
+      ? Math.max(0, Math.min(1, hostTimeLeft / effectiveTimerLimit))
+      : 1;
+  const ringOffset = ringCircumference * (1 - timeRatio);
+
+  let ringStroke = '#10b981';
+  let timerTextClass = 'text-emerald-600';
+  if (isUnlimited) {
+    ringStroke = '#94a3b8';
+    timerTextClass = 'text-slate-600';
+  } else if (isTimerPaused) {
+    ringStroke = '#f59e0b';
+    timerTextClass = 'text-amber-600';
+  } else if (hostTimeLeft <= 5) {
+    ringStroke = '#f43f5e';
+    timerTextClass = 'text-rose-500';
+  } else if (timeRatio <= 0.5) {
+    ringStroke = '#f59e0b';
+    timerTextClass = 'text-amber-600';
+  }
+
+  const timerSubBadges = [];
+  if (type === 'CATEGORIZE' && !isUnlimited) timerSubBadges.push('2× Categorize');
+  if (timerBonusSeconds > 0 && !isUnlimited) timerSubBadges.push(`+${timerBonusSeconds}s`);
 
   const { mcOptions: shuffledMultipleChoiceOptions, sortingPool: shuffledSortingOptions, dragDropChoices: shuffledDragDropChoices, categorizeItems: shuffledCategorizeItems } = useShuffledOptions(activeQuestion, `${roomCode}-${activeQuestion.id}`);
 
@@ -72,27 +162,128 @@ export function HostQuestion({
         </div>
       </div>
 
-      <div className="game-mid-section flex flex-row items-center justify-center gap-8 md:gap-14 my-4 bg-slate-50/50 border border-slate-100 rounded-3xl p-4 py-3 max-w-md w-full mx-auto shadow-xs">
+      <div className="game-mid-section flex flex-row items-center justify-center gap-5 sm:gap-10 md:gap-14 my-3 bg-slate-50/60 border border-slate-200/70 rounded-3xl px-4 sm:px-6 py-3 max-w-lg w-full mx-auto shadow-xs">
+        {/* SVG Circular Countdown Ring */}
         <div className="timer-container flex flex-col items-center">
-          <div className="timer-number relative w-20 h-20 md:w-24 md:h-24 flex items-center justify-center rounded-full bg-rose-50 border-[5px] border-rose-200/60 shadow-inner animate-pulse-glow transition-all">
-            <span className="text-3xl md:text-4xl font-black text-rose-500 font-mono tracking-tighter">
-              {timerDuration === 0 || hostTimeLeft === null ? '∞' : hostTimeLeft}
-            </span>
+          <div className="relative w-24 h-24 flex items-center justify-center">
+            <svg className="w-full h-full -rotate-90" viewBox="0 0 100 100">
+              <circle
+                cx="50"
+                cy="50"
+                r={ringRadius}
+                fill="#ffffff"
+                stroke="#e2e8f0"
+                strokeWidth="8"
+              />
+              <circle
+                cx="50"
+                cy="50"
+                r={ringRadius}
+                fill="none"
+                stroke={ringStroke}
+                strokeWidth="8"
+                strokeLinecap="round"
+                strokeDasharray={ringCircumference}
+                strokeDashoffset={ringOffset}
+                className="transition-all duration-200"
+              />
+            </svg>
+            <div className="absolute inset-0 flex flex-col items-center justify-center">
+              <span className={`text-3xl font-black font-mono tracking-tighter leading-none ${timerTextClass}`}>
+                {isUnlimited ? '∞' : hostTimeLeft}
+              </span>
+              {isTimerPaused && !isUnlimited && (
+                <span className="text-[9px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded bg-amber-100 text-amber-700 mt-1">
+                  PAUSED
+                </span>
+              )}
+              {isUnlimited && (
+                <span className="text-[9px] font-bold uppercase tracking-wider text-slate-400 mt-0.5">
+                  No Timer
+                </span>
+              )}
+            </div>
           </div>
-          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 mt-1.5">Seconds Left</span>
+          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 mt-1">
+            {isUnlimited ? 'Unlimited' : isTimerPaused ? 'Timer Paused' : 'Seconds Left'}
+          </span>
+          {timerSubBadges.length > 0 && (
+            <span className="text-[10px] font-bold text-indigo-600 bg-indigo-50 border border-indigo-200 px-2 py-0.5 rounded-full mt-0.5">
+              {timerSubBadges.join(' • ')}
+            </span>
+          )}
         </div>
+
+        {/* Clickable Responses Counter */}
         <div className="answer-stats flex flex-col items-center">
-          <div className="w-20 h-20 md:w-24 md:h-24 flex flex-col items-center justify-center rounded-full bg-emerald-50 border-[5px] border-emerald-200/60 shadow-inner transition-all">
-            <span className="answer-stats-num text-2xl md:text-3xl font-black text-emerald-600 font-mono">
-              {answeredCount}
+          <button
+            type="button"
+            onClick={onOpenRoster}
+            disabled={!onOpenRoster}
+            className={`w-24 h-24 flex flex-col items-center justify-center rounded-full bg-emerald-50 border-[5px] border-emerald-200/80 shadow-inner transition-all ${
+              onOpenRoster ? 'hover:ring-4 hover:ring-emerald-200/60 hover:scale-105 cursor-pointer' : 'cursor-default'
+            }`}
+            title={onOpenRoster ? 'Click to view waiting students' : undefined}
+          >
+            <span className="answer-stats-num text-2xl md:text-3xl font-black text-emerald-600 font-mono leading-none">
+              {answeredActiveCount}
             </span>
-            <span className="text-[9px] font-bold text-emerald-500 uppercase tracking-wider mt-0.5">
-              / {hostPlayers.length}
+            <span className="text-[10px] font-bold text-emerald-600/80 uppercase tracking-wider mt-0.5">
+              / {activePlayersCount}
             </span>
-          </div>
-          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 mt-1.5">Responses</span>
+            {onOpenRoster && (
+              <span className="text-[8px] font-bold text-emerald-700/60 uppercase tracking-wider mt-0.5">
+                View
+              </span>
+            )}
+          </button>
+          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 mt-1">Responses</span>
+          {inactivePlayers.length > 0 && (
+            <button
+              type="button"
+              onClick={onOpenRoster}
+              className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200 mt-0.5 cursor-pointer hover:bg-amber-100"
+            >
+              +{inactivePlayers.length} away
+            </button>
+          )}
         </div>
       </div>
+
+      {/* Inline Inactive Student Warning Banner */}
+      {flaggedUnansweredPlayers.length > 0 && (
+        <div className="w-full max-w-xl mx-auto mb-3 px-3.5 py-2 rounded-2xl bg-amber-50/90 border border-amber-200 flex flex-wrap items-center justify-between gap-2 text-xs shadow-2xs animate-fade-in">
+          <div className="flex items-center gap-2 text-amber-900 font-semibold min-w-0">
+            <span>⚠️</span>
+            <span className="truncate">
+              <strong>{flaggedUnansweredPlayers.length}</strong>{' '}
+              {flaggedUnansweredPlayers.length === 1 ? 'student' : 'students'} inactive (
+              {flaggedUnansweredPlayers.slice(0, 3).map((p) => p.name).join(', ')}
+              {flaggedUnansweredPlayers.length > 3 ? ` +${flaggedUnansweredPlayers.length - 3}` : ''})
+            </span>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {hostSoftBootPlayers && (
+              <button
+                type="button"
+                onClick={() => hostSoftBootPlayers(flaggedUnansweredPlayers.map((p) => p.id))}
+                className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold text-[11px] transition-colors cursor-pointer border-none"
+              >
+                Mark Away
+              </button>
+            )}
+            {onOpenRoster && (
+              <button
+                type="button"
+                onClick={onOpenRoster}
+                className="px-2.5 py-1 rounded-lg bg-white hover:bg-amber-100 text-amber-800 border border-amber-300 font-bold text-[11px] transition-colors cursor-pointer"
+              >
+                View Roster
+              </button>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* RENDER LAYOUT BY QUESTION TYPE */}
       <div className="question-content-area" style={{ marginTop: 12, width: '100%' }}>
@@ -260,44 +451,96 @@ export function HostQuestion({
 
       </div>
 
-      <div style={{ marginTop: 16, display: 'flex', gap: 16, justifyContent: 'center' }}>
-        {timerDuration > 0 && hostTimeLeft > 0 ? (
-          <>
-            <button className="btn btn-warning btn-sm" onClick={hostCancelTimer} style={{ width: 'auto' }}>
-              ⏱ Stop Timer
-            </button>
-            <button className="btn btn-secondary btn-sm" onClick={hostShowLeaderboard} style={{ width: 'auto' }}>
-              Skip Question
-            </button>
-          </>
-        ) : (
-          <>
-            {timerDuration === 0 && (configuredTimerDuration > 0 || hostRestoreTimer) && (
-              <button className="btn btn-warning btn-sm" onClick={() => hostRestoreTimer && hostRestoreTimer()} style={{ width: 'auto' }}>
-                ⏱ Turn Timer Back On ({configuredTimerDuration || 20}s)
+      {/* Controls Bar */}
+      <div className="mt-5 flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center justify-center gap-2.5 w-full">
+        {/* Timer Controls Group */}
+        {timerDuration > 0 ? (
+          <div className="inline-flex flex-wrap items-center justify-center gap-1.5 bg-slate-100/80 border border-slate-200 rounded-xl p-1 w-full sm:w-auto">
+            {(hostPauseTimer || hostResumeTimer) && (
+              <button
+                type="button"
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer border-none ${
+                  isTimerPaused
+                    ? 'bg-emerald-500 hover:bg-emerald-600 text-white'
+                    : 'bg-amber-500 hover:bg-amber-600 text-white'
+                }`}
+                onClick={() => (isTimerPaused ? hostResumeTimer?.() : hostPauseTimer?.())}
+              >
+                {isTimerPaused ? '▶ Resume' : '⏸ Pause'}
               </button>
             )}
-            <button className="btn btn-primary btn-sm" onClick={hostShowLeaderboard} style={{ width: 'auto' }}>
-              Reveal Answers
+            {hostAddTime && (
+              <button
+                type="button"
+                className="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 transition-colors cursor-pointer"
+                onClick={() => hostAddTime(15)}
+                title="Add 15 seconds to current question"
+              >
+                +15s
+              </button>
+            )}
+            <button
+              type="button"
+              className="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-white hover:bg-rose-50 text-slate-600 hover:text-rose-600 border border-slate-200 transition-colors cursor-pointer"
+              onClick={hostCancelTimer}
+              title="Switch this question to unlimited time"
+            >
+              ∞ Off
             </button>
+          </div>
+        ) : (
+          (configuredTimerDuration > 0 || hostRestoreTimer) && (
+            <button
+              type="button"
+              className="btn btn-warning btn-sm w-full sm:w-auto whitespace-nowrap"
+              onClick={() => hostRestoreTimer && hostRestoreTimer()}
+            >
+              ⏱ Turn Timer On ({configuredTimerDuration || 20}s)
+            </button>
+          )
+        )}
+
+        {/* Reveal Answers & End Game Actions */}
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-2.5 w-full sm:w-auto">
+          <button
+            type="button"
+            className="btn btn-primary btn-sm w-full sm:w-auto whitespace-nowrap"
+            onClick={hostShowLeaderboard}
+          >
+            {answeredCount > 0
+              ? `Reveal Answers (${answeredActiveCount}/${activePlayersCount})`
+              : 'Reveal Answers'}
+          </button>
+
+          <button
+            type="button"
+            className="btn btn-danger btn-sm w-full sm:w-auto whitespace-nowrap"
+            onClick={() => setShowStopConfirm(true)}
+          >
+            🛑 End Game
+          </button>
+        </div>
+      </div>
+
+      <p className="hidden sm:block text-[11px] text-slate-400 mt-2 mb-0 select-none">
+        Shortcuts: <kbd className="px-1.5 py-0.5 bg-slate-100 rounded text-slate-600 font-mono">Space</kbd> Reveal
+        {timerDuration > 0 && (
+          <>
+            {' • '}
+            <kbd className="px-1.5 py-0.5 bg-slate-100 rounded text-slate-600 font-mono">P</kbd> Pause
+            {' • '}
+            <kbd className="px-1.5 py-0.5 bg-slate-100 rounded text-slate-600 font-mono">+</kbd> +15s
           </>
         )}
-        <button 
-          className="btn btn-danger btn-sm" 
-          onClick={() => setShowStopConfirm(true)}
-          style={{ width: 'auto' }}
-        >
-          🛑 Stop Game
-        </button>
-      </div>
+      </p>
 
       <ConfirmModal
         isOpen={showStopConfirm}
         onClose={() => setShowStopConfirm(false)}
         onConfirm={hostEndGame}
-        title="Stop the game?"
-        message="This will end the game for all players and display the final scored board. Are you sure you want to stop?"
-        confirmText="Stop Game"
+        title="End game early?"
+        message="This will end the game for all players and display the final scored board. Are you sure you want to end?"
+        confirmText="End Game"
         cancelText="Keep Playing"
         variant="danger"
         icon="🛑"

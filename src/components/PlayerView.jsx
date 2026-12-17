@@ -4,6 +4,7 @@ import { PlayerQuestion } from './PlayerQuestion';
 import { PlayerFeedback } from './PlayerFeedback';
 import { PlayerFinished } from './PlayerFinished';
 import { ConfirmModal } from './ConfirmModal';
+import { isRoomTimerPaused } from '../utils/timer';
 
 export function PlayerView({
   playerRoom,
@@ -12,8 +13,11 @@ export function PlayerView({
   playerTimeLeft,
   playerSelectedIdx,
   playerFeedback,
+  timerToast = '',
   error,
   submitAnswer,
+  rejoinActive,
+  disconnectSession,
   exitGame
 }) {
   const qIndex = playerRoom.current_question_index;
@@ -46,6 +50,22 @@ export function PlayerView({
       </div>
 
       <div className="panel">
+        {playerRecord?.is_inactive && playerRoom?.status !== 'FINISHED' && (
+          <div className="mb-4 px-3.5 py-2.5 rounded-xl bg-amber-50 border border-amber-300 flex flex-wrap items-center justify-between gap-2 text-left animate-fade-in">
+            <span className="text-xs font-bold text-amber-900">
+              💤 You were marked away due to inactivity — tap <strong>I&apos;m Back</strong> (or submit an answer) to rejoin!
+            </span>
+            {rejoinActive && (
+              <button
+                type="button"
+                onClick={rejoinActive}
+                className="px-3 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold transition-colors cursor-pointer border-none shrink-0"
+              >
+                I&apos;m Back
+              </button>
+            )}
+          </div>
+        )}
         
         {playerRoom.status === 'LOBBY' && (
           <PlayerLobby
@@ -61,6 +81,8 @@ export function PlayerView({
             activeQuestion={activeQuestion}
             hasAnswered={hasAnswered}
             playerTimeLeft={playerTimeLeft}
+            isTimerPaused={isRoomTimerPaused(playerRoom)}
+            timerToast={timerToast}
             error={error}
             submitAnswer={submitAnswer}
             timerDuration={playerRoom.timer_duration}
@@ -81,6 +103,9 @@ export function PlayerView({
         {playerRoom.status === 'FINISHED' && (
           <PlayerFinished
             playerRecord={playerRecord}
+            playerRoom={playerRoom}
+            playerQuestions={playerQuestions}
+            onReturnHome={disconnectSession}
             exitGame={exitGame}
           />
         )}

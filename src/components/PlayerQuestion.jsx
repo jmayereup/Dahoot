@@ -9,6 +9,8 @@ export function PlayerQuestion({
   activeQuestion,
   hasAnswered,
   playerTimeLeft,
+  isTimerPaused = false,
+  timerToast = '',
   error,
   submitAnswer,
   timerDuration,
@@ -16,7 +18,7 @@ export function PlayerQuestion({
 }) {
   const type = activeQuestion.type || 'MULTIPLE_CHOICE';
   const isTimerActive = timerDuration !== 0;
-  const isTimeUp = isTimerActive && playerTimeLeft !== null && playerTimeLeft <= 0;
+  const isTimeUp = isTimerActive && !isTimerPaused && playerTimeLeft !== null && playerTimeLeft <= 0;
 
   const { mcOptions: shuffledMultipleChoiceOptions, sortingPool: shuffledSortingPool, dragDropChoices: shuffledDragDropChoices, dropDownChoices: shuffledDropDownChoices, categorizeItems: shuffledCategorizeItems } = useShuffledOptions(activeQuestion, `${roomCode}-${activeQuestion.id}`);
 
@@ -244,10 +246,27 @@ export function PlayerQuestion({
           </div>
 
           {/* Timer Display */}
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-            <span style={{ fontSize: '0.95rem', fontWeight: 700, color: 'var(--accent-light)' }}>
-              {timerDuration === 0 || playerTimeLeft === null ? 'Timer: ∞' : `Timer: ${playerTimeLeft}s`}
-            </span>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, flexWrap: 'wrap', gap: 8 }}>
+            <div className="flex items-center gap-2">
+              <span
+                className={`text-sm font-extrabold px-2.5 py-0.5 rounded-full ${
+                  isTimerPaused
+                    ? 'bg-amber-100 text-amber-800 border border-amber-300'
+                    : 'text-[var(--accent-light)]'
+                }`}
+              >
+                {timerDuration === 0 || playerTimeLeft === null
+                  ? 'Timer: ∞'
+                  : isTimerPaused
+                    ? `⏸ Timer Paused (${playerTimeLeft}s)`
+                    : `Timer: ${playerTimeLeft}s`}
+              </span>
+              {timerToast && (
+                <span className="text-xs font-extrabold px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 animate-fade-in">
+                  {timerToast}
+                </span>
+              )}
+            </div>
             <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
               {type === 'MULTIPLE_CHOICE' && 'Select the correct option:'}
               {type === 'SORTING' && 'Sort items in order (top is first):'}

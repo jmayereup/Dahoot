@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { pb } from '../pb';
 import { shuffleArray } from '../utils/shuffle';
 import { isAnswerCorrect } from '../utils/questionSchema';
+import { HEARTBEAT_INTERVAL_MS } from '../utils/playerPresence';
 
 export function useMarathonPlayer(view, setView, onStandardRoom) {
   const [playerRoom, setPlayerRoom] = useState(null);
@@ -94,8 +95,13 @@ export function useMarathonPlayer(view, setView, onStandardRoom) {
       }
 
       let player;
+      const nowIso = new Date().toISOString();
       if (existingPlayer) {
-        player = existingPlayer;
+        player = await pb.collection('dahoot_players').update(existingPlayer.id, {
+          is_inactive: false,
+          last_seen_at: nowIso,
+          connection_state: 'online'
+        }).catch(() => existingPlayer);
         localStorage.setItem('dahoot_marathon_player_id', player.id);
       } else {
         const initialLapIds = room.randomize_questions
@@ -108,6 +114,9 @@ export function useMarathonPlayer(view, setView, onStandardRoom) {
           score: 0,
           last_answered_index: -1,
           answers: {},
+          is_inactive: false,
+          last_seen_at: nowIso,
+          connection_state: 'online',
           lap_question_ids: initialLapIds,
           marathon_stats: {
             total_answered: 0,
@@ -119,7 +128,7 @@ export function useMarathonPlayer(view, setView, onStandardRoom) {
             lap: 0,
             question_history: []
           },
-          session_start_time: new Date().toISOString(),
+          session_start_time: nowIso,
           last_answer_time: null
         });
         localStorage.setItem('dahoot_marathon_player_id', player.id);
@@ -202,7 +211,10 @@ export function useMarathonPlayer(view, setView, onStandardRoom) {
           [question.id]: answerVal
         },
         marathon_stats: updatedStats,
-        last_answer_time: new Date().toISOString()
+        last_answer_time: new Date().toISOString(),
+        is_inactive: false,
+        last_seen_at: new Date().toISOString(),
+        connection_state: 'online'
       });
 
       setPlayerRecord(updatedPlayer);
@@ -356,6 +368,73 @@ export function useMarathonPlayer(view, setView, onStandardRoom) {
     };
   }, [view, playerRoom?.id, playerRecord?.id]);
 
+  // Live Heartbeat Presence Reporting
+  useEffect(() => {
+    if (view !== 'marathonPlayer' || !playerRoom || !playerRecord || playerRoom.status === 'FINISHED') {
+      return;
+    }
+
+    const playerId = playerRecord.id;
+    const sendHeartbeat = (stateOverride = null) => {
+      const connState =
+        stateOverride || (document.visibilityState === 'hidden' ? 'away' : 'online');
+      pb.collection('dahoot_players')
+        .update(playerId, {
+          last_seen_at: new Date().toISOString(),
+          connection_state: connState
+        })
+        .catch(() => {});
+    };
+
+    sendHeartbeat();
+    const jitter = Math.floor(Math.random() * 2000);
+    const interval = setInterval(() => sendHeartbeat(), HEARTBEAT_INTERVAL_MS + jitter);
+
+    const handleVisibilityChange = () => {
+      sendHeartbeat(document.visibilityState === 'hidden' ? 'away' : 'online');
+    };
+
+    const handlePageHide = () => {
+      try {
+        const url = `${pb.baseURL}/api/collections/dahoot_players/records/${playerId}`;
+        fetch(url, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            connection_state: 'offline',
+            last_seen_at: new Date().toISOString()
+          }),
+          keepalive: true
+        }).catch(() => {});
+      } catch {
+        // Ignore errors during unload
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('pagehide', handlePageHide);
+
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('pagehide', handlePageHide);
+    };
+  }, [view, playerRoom?.id, playerRoom?.status, playerRecord?.id]);
+
+  const rejoinActive = async () => {
+    if (!playerRecord?.id) return;
+    try {
+      const updated = await pb.collection('dahoot_players').update(playerRecord.id, {
+        is_inactive: false,
+        last_seen_at: new Date().toISOString(),
+        connection_state: 'online'
+      });
+      setPlayerRecord(updated);
+    } catch (err) {
+      console.error('Error rejoining marathon active play:', err);
+    }
+  };
+
   return {
     playerRoom,
     playerRecord,
@@ -374,6 +453,7 @@ export function useMarathonPlayer(view, setView, onStandardRoom) {
     joinMarathon,
     submitAnswer,
     advanceToNextQuestion,
+    rejoinActive,
     disconnectSession,
     exitMarathon,
     removedReason

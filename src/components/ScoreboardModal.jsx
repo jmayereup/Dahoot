@@ -147,7 +147,16 @@ export function ScoreboardModal({
                 return (
                   <tr key={player.id} className="hover:bg-slate-50/50 transition-colors">
                     <td className="px-6 py-3.5 text-center font-bold text-slate-700">{rankBadge}</td>
-                    <td className="px-6 py-3.5 font-bold text-slate-800">{player.name}</td>
+                    <td className="px-6 py-3.5 font-bold text-slate-800">
+                      <div className="flex items-center gap-2">
+                        <span>{player.name}</span>
+                        {player.is_inactive && (
+                          <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200">
+                            Away
+                          </span>
+                        )}
+                      </div>
+                    </td>
                     <td className="px-6 py-3.5 text-right font-semibold text-slate-700">{player.score || 0} pts</td>
                     <td className="px-6 py-3.5 text-center font-medium text-slate-600">
                       {correctCount} / {totalGraded}

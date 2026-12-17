@@ -74,7 +74,7 @@ export function PlayerFeedback({ playerFeedback, activeQuestion, playerRecord, p
                 {playerChoice} {isCorrect ? '✓' : `(Correct: ${correctChoice})`}
               </span>
             ) : (
-              <span>_____ (Correct: ${correctChoice})</span>
+              <span>_____ (Correct: {correctChoice})</span>
             )}
           </span>
         );

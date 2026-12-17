@@ -1,9 +1,11 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { HostLobby } from './HostLobby';
 import { HostQuestion } from './HostQuestion';
 import { HostFinished } from './HostFinished';
+import { HostPlayerRosterModal } from './HostPlayerRosterModal';
 import { GameMusicController } from './GameMusicController';
 import { ConfirmModal } from './ConfirmModal';
+import { getPlayerPresenceStatus } from '../utils/playerPresence';
 
 export function MarathonHostView({
   hostRoom,
@@ -26,14 +28,59 @@ export function MarathonHostView({
   hostShowMarathonLeaderboard,
   hostStartWrapUp,
   hostRemovePlayer,
+  hostSetPlayerInactive,
+  hostSoftBootPlayers,
   hostPlayAgain,
   hostChangeGame,
   gamesList
 }) {
   const qIndex = hostRoom.current_question_index;
   const activeQuestion = questions[qIndex];
-  const answeredCount = hostPlayers.filter(p => p.last_answered_index === qIndex).length;
   const [showEndConfirm, setShowEndConfirm] = useState(false);
+  const [showRosterModal, setShowRosterModal] = useState(false);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    if (hostRoom.status === 'LOBBY' || hostRoom.status === 'FINISHED') return;
+    setNowMs(Date.now());
+    const interval = setInterval(() => setNowMs(Date.now()), 5000);
+    return () => clearInterval(interval);
+  }, [hostRoom.status]);
+
+  const { activePlayers, inactivePlayers, answeredActiveCount, flaggedPlayers } = useMemo(() => {
+    const active = [];
+    const inactive = [];
+    const flagged = [];
+    let answeredActive = 0;
+
+    for (const p of hostPlayers) {
+      if (p.is_inactive) {
+        inactive.push(p);
+      } else {
+        active.push(p);
+        if (p.last_answered_index === qIndex) {
+          answeredActive++;
+        }
+        const presence = getPlayerPresenceStatus(p, {
+          qIndex: isStudentPaced ? (p.last_answered_index ?? -1) + 1 : qIndex,
+          roomStatus: hostRoom.status,
+          nowMs
+        });
+        if (presence.flagged) {
+          flagged.push(p);
+        }
+      }
+    }
+
+    return {
+      activePlayers: active,
+      inactivePlayers: inactive,
+      answeredActiveCount: answeredActive,
+      flaggedPlayers: flagged
+    };
+  }, [hostPlayers, qIndex, isStudentPaced, hostRoom.status, nowMs]);
+
+  const answeredCount = answeredActiveCount;
 
   const handleEndMarathon = () => {
     setShowEndConfirm(false);
@@ -48,14 +95,17 @@ export function MarathonHostView({
   return (
     <div className="app-container">
       <GameMusicController gameStatus={hostRoom.status} isMarathon={true} />
-      <div className="panel panel-large" style={{
-        background: 'linear-gradient(135deg, rgba(139, 92, 246, 0.03) 0%, rgba(167, 139, 250, 0.02) 100%)',
-        borderColor: 'rgba(139, 92, 246, 0.15)'
-      }}>
+      <div
+        className={`panel panel-large ${hostRoom.status === 'FINISHED' ? '!p-4 sm:!p-6' : ''}`}
+        style={{
+          background: 'linear-gradient(135deg, rgba(139, 92, 246, 0.03) 0%, rgba(167, 139, 250, 0.02) 100%)',
+          borderColor: 'rgba(139, 92, 246, 0.15)'
+        }}
+      >
 
         {/* Persistent Join PIN & Link Bar for late joiners / reconnects */}
         {hostRoom.status !== 'LOBBY' && hostRoom.status !== 'FINISHED' && (
-          <div className="flex flex-wrap items-center justify-between border-b border-slate-100 pb-3 mb-5 text-slate-600 w-full animate-fade-in">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3 mb-5 text-slate-600 w-full animate-fade-in">
             <div className="flex items-center gap-2 text-xs md:text-sm font-bold">
               <span className="text-slate-400 uppercase tracking-wider">Join Link:</span>
               <button
@@ -75,7 +125,29 @@ export function MarathonHostView({
                 )}
               </button>
             </div>
-            <div className="flex items-center gap-2 text-xs md:text-sm font-bold">
+            <div className="flex items-center gap-2 text-xs md:text-sm font-bold flex-wrap">
+              <button
+                type="button"
+                onClick={() => setShowRosterModal(true)}
+                className={`px-3 py-1.5 rounded-lg border font-bold text-xs transition-colors cursor-pointer flex items-center gap-1.5 ${
+                  flaggedPlayers.length > 0
+                    ? 'bg-amber-50 border-amber-300 text-amber-800 hover:bg-amber-100'
+                    : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+                }`}
+                title="Manage active and away students"
+              >
+                <span>👥 Players ({activePlayers.length})</span>
+                {flaggedPlayers.length > 0 && (
+                  <span className="px-1.5 rounded-full bg-amber-500 text-white text-[10px] font-extrabold">
+                    {flaggedPlayers.length} ⚠️
+                  </span>
+                )}
+                {inactivePlayers.length > 0 && (
+                  <span className="text-[10px] text-slate-500 font-semibold">
+                    +{inactivePlayers.length} away
+                  </span>
+                )}
+              </button>
               <span className="text-slate-400 uppercase tracking-wider">Game PIN:</span>
               <span className="font-mono text-lg md:text-xl font-black text-rose-500 tracking-wider bg-rose-50 border border-rose-100 px-3.5 py-0.5 rounded-lg shadow-xs">
                 {hostRoom.code}
@@ -197,19 +269,33 @@ export function MarathonHostView({
                   const playerStreak = stats.current_streak || 0;
                   const playerBestStreak = stats.best_streak || 0;
                   const progressPercent = questions.length > 0 ? Math.round((playerInLapAnswered / questions.length) * 100) : 0;
+                  const presence = getPlayerPresenceStatus(player, {
+                    qIndex: playerInLapAnswered,
+                    roomStatus: hostRoom.status,
+                    nowMs
+                  });
+                  const presenceDot =
+                    presence.state === 'soft_booted'
+                      ? '💤'
+                      : presence.state === 'offline'
+                        ? '🔴'
+                        : presence.state === 'tab_away' || presence.state === 'inactive_warning'
+                          ? '🟡'
+                          : '🟢';
 
                   return (
                     <div
                       key={player.id}
                       style={{
                         background: 'white',
-                        border: `1px solid rgba(139, 92, 246, 0.2)`,
+                        border: `1px solid ${player.is_inactive ? 'rgba(245, 158, 11, 0.4)' : 'rgba(139, 92, 246, 0.2)'}`,
                         borderRadius: '12px',
                         padding: '16px',
+                        opacity: player.is_inactive ? 0.65 : 1
                       }}
                     >
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
                           <div style={{
                             width: '32px',
                             height: '32px',
@@ -220,14 +306,21 @@ export function MarathonHostView({
                             alignItems: 'center',
                             justifyContent: 'center',
                             fontWeight: 'bold',
-                            fontSize: '0.8rem'
+                            fontSize: '0.8rem',
+                            flexShrink: 0
                           }}>
                             {idx + 1}
                           </div>
-                          <span style={{ fontWeight: 'bold', fontSize: '0.95rem' }}>{player.name}</span>
-                          <span style={{ fontSize: '0.7rem', background: '#EDE9FE', color: '#6D28D9', padding: '2px 8px', borderRadius: '9999px', fontWeight: '600' }}>
+                          <span title={presence.label} className="text-xs shrink-0">{presenceDot}</span>
+                          <span style={{ fontWeight: 'bold', fontSize: '0.95rem' }} className="truncate">{player.name}</span>
+                          <span style={{ fontSize: '0.7rem', background: '#EDE9FE', color: '#6D28D9', padding: '2px 8px', borderRadius: '9999px', fontWeight: '600', flexShrink: 0 }}>
                             Lap {playerLap}
                           </span>
+                          {player.is_inactive && (
+                            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200 shrink-0">
+                              Away
+                            </span>
+                          )}
                         </div>
                         <span style={{ fontWeight: '800', color: '#8B5CF6', fontSize: '1.1rem' }}>{player.score}</span>
                       </div>
@@ -263,18 +356,18 @@ export function MarathonHostView({
               </div>
             )}
 
-            <div style={{ display: 'flex', gap: '16px', justifyContent: 'center', flexWrap: 'wrap' }}>
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-2.5 sm:gap-4 w-full">
               <button
-                className="btn btn-secondary"
+                type="button"
+                className="btn btn-secondary sm:w-auto sm:min-w-[160px] whitespace-nowrap"
                 onClick={hostShowMarathonLeaderboard}
-                style={{ minWidth: '180px' }}
               >
                 Show Leaderboard
               </button>
               <button
-                className="btn btn-danger"
+                type="button"
+                className="btn btn-danger sm:w-auto sm:min-w-[160px] whitespace-nowrap"
                 onClick={() => setShowEndConfirm(true)}
-                style={{ minWidth: '180px' }}
               >
                 End Marathon
               </button>
@@ -363,11 +456,17 @@ export function MarathonHostView({
               hostTimeLeft={hostRoom.timer_duration}
               answeredCount={answeredCount}
               hostPlayers={hostPlayers}
+              activePlayers={activePlayers}
+              inactivePlayers={inactivePlayers}
+              flaggedPlayers={flaggedPlayers}
               hostShowLeaderboard={hostShowLeaderboard}
               hostCancelTimer={hostCancelTimer}
+              hostSoftBootPlayers={hostSoftBootPlayers}
               timerDuration={hostRoom.timer_duration}
               roomCode={hostRoom.code}
               hostEndGame={hostEndMarathon}
+              onOpenRoster={() => setShowRosterModal(true)}
+              isModalOpen={showRosterModal}
             />
           </div>
         )}
@@ -389,34 +488,29 @@ export function MarathonHostView({
               {wrapUpTimeLeft}s
             </div>
 
-            <div style={{
-              display: 'flex',
-              gap: '16px',
-              justifyContent: 'center',
-              flexWrap: 'wrap'
-            }}>
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-2.5 sm:gap-4 w-full">
               <button
-                className="btn btn-primary"
+                type="button"
+                className="btn btn-primary sm:w-auto sm:min-w-[160px] whitespace-nowrap"
                 onClick={hostNextQuestion}
                 style={{
                   background: '#8B5CF6',
-                  borderColor: '#8B5CF6',
-                  minWidth: '180px'
+                  borderColor: '#8B5CF6'
                 }}
               >
                 Next Question
               </button>
               <button
-                className="btn btn-secondary"
+                type="button"
+                className="btn btn-secondary sm:w-auto sm:min-w-[160px] whitespace-nowrap"
                 onClick={hostShowMarathonLeaderboard}
-                style={{ minWidth: '180px' }}
               >
                 Show Leaderboard
               </button>
               <button
-                className="btn btn-danger"
+                type="button"
+                className="btn btn-danger sm:w-auto sm:min-w-[160px] whitespace-nowrap"
                 onClick={() => setShowEndConfirm(true)}
-                style={{ minWidth: '180px' }}
               >
                 End Marathon
               </button>
@@ -492,15 +586,15 @@ export function MarathonHostView({
               </div>
             </div>
 
-            <div style={{ display: 'flex', gap: 16, justifyContent: 'center' }}>
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-2.5 sm:gap-4 w-full">
               {!isStudentPaced && (
                 <button
-                  className="btn btn-primary"
+                  type="button"
+                  className="btn btn-primary sm:w-auto sm:min-w-[160px] whitespace-nowrap"
                   onClick={hostNextQuestion}
                   style={{
                     background: '#8B5CF6',
-                    borderColor: '#8B5CF6',
-                    minWidth: '160px'
+                    borderColor: '#8B5CF6'
                   }}
                 >
                   Continue Marathon
@@ -508,7 +602,8 @@ export function MarathonHostView({
               )}
               {isStudentPaced && (
                 <button
-                  className="btn btn-primary"
+                  type="button"
+                  className="btn btn-primary sm:w-auto sm:min-w-[160px] whitespace-nowrap"
                   onClick={() => {
                     if (hostRoom) {
                       hostStartMarathon();
@@ -516,17 +611,16 @@ export function MarathonHostView({
                   }}
                   style={{
                     background: '#8B5CF6',
-                    borderColor: '#8B5CF6',
-                    minWidth: '160px'
+                    borderColor: '#8B5CF6'
                   }}
                 >
                   Back to Progress
                 </button>
               )}
               <button
-                className="btn btn-danger"
+                type="button"
+                className="btn btn-danger sm:w-auto sm:min-w-[160px] whitespace-nowrap"
                 onClick={() => setShowEndConfirm(true)}
-                style={{ minWidth: '180px' }}
               >
                 End Marathon
               </button>
@@ -550,6 +644,19 @@ export function MarathonHostView({
         )}
 
       </div>
+
+      <HostPlayerRosterModal
+        isOpen={showRosterModal}
+        onClose={() => setShowRosterModal(false)}
+        hostPlayers={hostPlayers}
+        qIndex={qIndex}
+        roomStatus={hostRoom.status}
+        nowMs={nowMs}
+        isStudentPaced={isStudentPaced}
+        hostSetPlayerInactive={hostSetPlayerInactive}
+        hostSoftBootPlayers={hostSoftBootPlayers}
+        hostRemovePlayer={hostRemovePlayer}
+      />
 
       <ConfirmModal
         isOpen={showEndConfirm}

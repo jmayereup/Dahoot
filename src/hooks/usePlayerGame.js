@@ -2,6 +2,8 @@ import { useState, useEffect, useRef } from 'react';
 import { pb } from '../pb';
 import { isAnswerCorrect } from '../utils/questionSchema';
 import { resolveRoomQuestions } from '../utils/roomQuestions';
+import { getEffectiveTimerLimit, getRemainingSeconds, isRoomTimerPaused } from '../utils/timer';
+import { HEARTBEAT_INTERVAL_MS } from '../utils/playerPresence';
 
 export function usePlayerGame(view, setView, onMarathonRoom) {
   const [joinPin, setJoinPin] = useState('');
@@ -18,10 +20,27 @@ export function usePlayerGame(view, setView, onMarathonRoom) {
   const [playerSelectedIdx, setPlayerSelectedIdx] = useState(null);
   const [playerFeedback, setPlayerFeedback] = useState(null); // { correct: boolean, points: number }
   const [removedReason, setRemovedReason] = useState(''); // 'removed' or 'closed'
+  const [timerToast, setTimerToast] = useState('');
+  const toastTimeoutRef = useRef(null);
   
   const [hasPinFromUrl, setHasPinFromUrl] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+
+  const showTimerToast = (message) => {
+    setTimerToast(message);
+    if (toastTimeoutRef.current) clearTimeout(toastTimeoutRef.current);
+    toastTimeoutRef.current = setTimeout(() => {
+      setTimerToast('');
+      toastTimeoutRef.current = null;
+    }, 2500);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (toastTimeoutRef.current) clearTimeout(toastTimeoutRef.current);
+    };
+  }, []);
 
   // Handle URL Pin extraction and Auto-reconnect
   useEffect(() => {
@@ -128,6 +147,15 @@ export function usePlayerGame(view, setView, onMarathonRoom) {
           setPlayerFeedback(null);
           localStorage.removeItem('dahoot_last_feedback');
           localStorage.removeItem('dahoot_last_selected_idx');
+        } else if (updatedRoom.status === 'QUESTION' && prevRoom?.status === 'QUESTION') {
+          if (!prevRoom?.timer_paused_at && updatedRoom.timer_paused_at) {
+            showTimerToast('⏸ Timer Paused');
+          } else if (prevRoom?.timer_paused_at && !updatedRoom.timer_paused_at && updatedRoom.timer_duration > 0) {
+            showTimerToast('▶ Timer Resumed');
+          } else if ((updatedRoom.timer_bonus_seconds || 0) > (prevRoom?.timer_bonus_seconds || 0)) {
+            const added = (updatedRoom.timer_bonus_seconds || 0) - (prevRoom?.timer_bonus_seconds || 0);
+            showTimerToast(`⏱ +${added}s added!`);
+          }
         }
 
         setPlayerRoom(updatedRoom);
@@ -175,33 +203,100 @@ export function usePlayerGame(view, setView, onMarathonRoom) {
 
   // Player Timer Control
   useEffect(() => {
-    if (view !== 'player' || !playerRoom || playerRoom.status !== 'QUESTION' || !playerRoom.current_question_start_time) {
+    if (view !== 'player' || !playerRoom || playerRoom.status !== 'QUESTION') {
       return;
     }
 
-    const duration = playerRoom.timer_duration;
-    if (duration === 0) {
+    if (playerRoom.timer_duration === 0) {
       setPlayerTimeLeft(null);
       return;
     }
 
-    const startTime = new Date(playerRoom.current_question_start_time).getTime();
     const activeQuestion = playerQuestions[playerRoom.current_question_index];
-    const isCategorize = activeQuestion && activeQuestion.type === 'CATEGORIZE';
-    const limit = (duration !== undefined ? duration : 20) * (isCategorize ? 2 : 1);
-    
-    const interval = setInterval(() => {
-      const elapsed = Math.floor((Date.now() - startTime) / 1000);
-      const remaining = Math.max(0, limit - elapsed);
-      setPlayerTimeLeft(remaining);
 
-      if (remaining <= 0) {
-        clearInterval(interval);
-      }
-    }, 200);
+    if (isRoomTimerPaused(playerRoom)) {
+      setPlayerTimeLeft(getRemainingSeconds(playerRoom, activeQuestion));
+      return;
+    }
+
+    if (!playerRoom.current_question_start_time) {
+      setPlayerTimeLeft(getEffectiveTimerLimit(playerRoom, activeQuestion));
+      return;
+    }
+
+    const updateTimer = () => {
+      const remaining = getRemainingSeconds(playerRoom, activeQuestion);
+      setPlayerTimeLeft(remaining);
+    };
+
+    updateTimer();
+    const interval = setInterval(updateTimer, 200);
 
     return () => clearInterval(interval);
-  }, [view, playerRoom?.status, playerRoom?.current_question_start_time, playerRoom?.current_question_index, playerRoom?.timer_duration, playerQuestions]);
+  }, [
+    view,
+    playerRoom?.status,
+    playerRoom?.current_question_start_time,
+    playerRoom?.current_question_index,
+    playerRoom?.timer_duration,
+    playerRoom?.timer_paused_at,
+    playerRoom?.timer_paused_remaining,
+    playerRoom?.timer_bonus_seconds,
+    playerQuestions
+  ]);
+
+  // Live Heartbeat Presence Reporting
+  useEffect(() => {
+    if (view !== 'player' || !playerRoom || !playerRecord || playerRoom.status === 'FINISHED') {
+      return;
+    }
+
+    const playerId = playerRecord.id;
+    const sendHeartbeat = (stateOverride = null) => {
+      const connState =
+        stateOverride || (document.visibilityState === 'hidden' ? 'away' : 'online');
+      pb.collection('dahoot_players')
+        .update(playerId, {
+          last_seen_at: new Date().toISOString(),
+          connection_state: connState
+        })
+        .catch(() => {});
+    };
+
+    sendHeartbeat();
+    const jitter = Math.floor(Math.random() * 2000);
+    const interval = setInterval(() => sendHeartbeat(), HEARTBEAT_INTERVAL_MS + jitter);
+
+    const handleVisibilityChange = () => {
+      sendHeartbeat(document.visibilityState === 'hidden' ? 'away' : 'online');
+    };
+
+    const handlePageHide = () => {
+      try {
+        const url = `${pb.baseURL}/api/collections/dahoot_players/records/${playerId}`;
+        fetch(url, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            connection_state: 'offline',
+            last_seen_at: new Date().toISOString()
+          }),
+          keepalive: true
+        }).catch(() => {});
+      } catch {
+        // Ignore errors during unload
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('pagehide', handlePageHide);
+
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('pagehide', handlePageHide);
+    };
+  }, [view, playerRoom?.id, playerRoom?.status, playerRecord?.id]);
 
   const joinGame = async (e) => {
     e.preventDefault();
@@ -239,15 +334,23 @@ export function usePlayerGame(view, setView, onMarathonRoom) {
       });
       
       let player;
+      const nowIso = new Date().toISOString();
       if (existing.totalItems > 0) {
-        player = existing.items[0];
+        player = await pb.collection('dahoot_players').update(existing.items[0].id, {
+          is_inactive: false,
+          last_seen_at: nowIso,
+          connection_state: 'online'
+        }).catch(() => existing.items[0]);
       } else {
         player = await pb.collection('dahoot_players').create({
           room_id: room.id,
           name: normalizedName,
           score: 0,
           last_answered_index: -1,
-          answers: {}
+          answers: {},
+          is_inactive: false,
+          last_seen_at: nowIso,
+          connection_state: 'online'
         });
       }
 
@@ -271,17 +374,17 @@ export function usePlayerGame(view, setView, onMarathonRoom) {
   const submitAnswer = async (userAnswer) => {
     if (!playerRoom || !playerRecord || playerSelectedIdx !== null) return;
     
+    const qIndex = playerRoom.current_question_index;
+    const activeQuestion = playerQuestions[qIndex];
+    if (!activeQuestion) return;
+
     const duration = playerRoom.timer_duration;
     const isTimerActive = duration !== 0;
-    if (isTimerActive && playerTimeLeft !== null && playerTimeLeft <= 0) {
+    const currentRemaining = isTimerActive ? getRemainingSeconds(playerRoom, activeQuestion) : null;
+    if (isTimerActive && currentRemaining !== null && currentRemaining <= 0) {
       setError("Time's up!");
       return;
     }
-
-    const qIndex = playerRoom.current_question_index;
-    const activeQuestion = playerQuestions[qIndex];
-    
-    if (!activeQuestion) return;
 
     setPlayerSelectedIdx(userAnswer);
 
@@ -292,12 +395,14 @@ export function usePlayerGame(view, setView, onMarathonRoom) {
     if (isDiscussion) {
       points = 0;
     } else if (isCorrect) {
-      const duration = playerRoom.timer_duration;
-      const isCategorize = activeQuestion && activeQuestion.type === 'CATEGORIZE';
-      const limit = (duration || 20) * (isCategorize ? 2 : 1);
-      const startTime = new Date(playerRoom.current_question_start_time).getTime();
-      const elapsedSeconds = Math.max(0, (Date.now() - startTime) / 1000);
-      points = Math.max(500, Math.round(1000 - (elapsedSeconds / limit) * 500));
+      const limit = getEffectiveTimerLimit(playerRoom, activeQuestion);
+      if (limit <= 0) {
+        points = 1000;
+      } else {
+        const remaining = currentRemaining !== null ? currentRemaining : limit;
+        const elapsedSeconds = Math.max(0, limit - remaining);
+        points = Math.max(500, Math.round(1000 - (elapsedSeconds / limit) * 500));
+      }
     }
 
     try {
@@ -314,7 +419,10 @@ export function usePlayerGame(view, setView, onMarathonRoom) {
       const updatedPlayer = await pb.collection('dahoot_players').update(playerRecord.id, {
         score: (parseFloat(playerRecord.score) || 0) + points,
         last_answered_index: qIndex,
-        answers: newAnswers
+        answers: newAnswers,
+        is_inactive: false,
+        last_seen_at: new Date().toISOString(),
+        connection_state: 'online'
       });
       setPlayerRecord(updatedPlayer);
       const feedbackPayload = isDiscussion
@@ -335,6 +443,20 @@ export function usePlayerGame(view, setView, onMarathonRoom) {
       console.error("Error submitting answer:", err);
       setPlayerSelectedIdx(null);
       setError("Failed to submit answer. Try again.");
+    }
+  };
+
+  const rejoinActive = async () => {
+    if (!playerRecord?.id) return;
+    try {
+      const updated = await pb.collection('dahoot_players').update(playerRecord.id, {
+        is_inactive: false,
+        last_seen_at: new Date().toISOString(),
+        connection_state: 'online'
+      });
+      setPlayerRecord(updated);
+    } catch (err) {
+      console.error("Error rejoining active play:", err);
     }
   };
 
@@ -360,6 +482,7 @@ export function usePlayerGame(view, setView, onMarathonRoom) {
     playerTimeLeft,
     playerSelectedIdx,
     playerFeedback,
+    timerToast,
     hasPinFromUrl,
     setHasPinFromUrl,
     loading,
@@ -368,6 +491,7 @@ export function usePlayerGame(view, setView, onMarathonRoom) {
     joinGame,
     attemptReconnect,
     submitAnswer,
+    rejoinActive,
     disconnectSession,
     exitGame,
     removedReason

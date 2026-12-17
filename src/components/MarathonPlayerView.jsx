@@ -15,6 +15,7 @@ export function MarathonPlayerView({
   isFinished,
   submitAnswer,
   advanceToNextQuestion,
+  rejoinActive,
   exitGame,
   wrapUpTimeLeft,
   playerSelectedIdx
@@ -55,6 +56,22 @@ export function MarathonPlayerView({
         background: 'linear-gradient(135deg, rgba(139, 92, 246, 0.02) 0%, rgba(167, 139, 250, 0.01) 100%)',
         borderColor: 'rgba(139, 92, 246, 0.1)'
       }}>
+        {playerRecord?.is_inactive && !isFinished && (
+          <div className="mb-4 px-3.5 py-2.5 rounded-xl bg-amber-50 border border-amber-300 flex flex-wrap items-center justify-between gap-2 text-left animate-fade-in">
+            <span className="text-xs font-bold text-amber-900">
+              💤 You were marked away due to inactivity — tap <strong>I&apos;m Back</strong> (or submit an answer) to rejoin!
+            </span>
+            {rejoinActive && (
+              <button
+                type="button"
+                onClick={rejoinActive}
+                className="px-3 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold transition-colors cursor-pointer border-none shrink-0"
+              >
+                I&apos;m Back
+              </button>
+            )}
+          </div>
+        )}
 
         {isFinished && (
           <div style={{ padding: '32px 20px', textAlign: 'center' }}>

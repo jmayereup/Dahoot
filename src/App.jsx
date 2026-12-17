@@ -465,6 +465,7 @@ function App() {
           hostPlayers={hostGame.hostPlayers}
           questions={hostGame.questions}
           hostTimeLeft={hostGame.hostTimeLeft}
+          roundBaseline={hostGame.roundBaseline}
           qrCodeUrl={hostGame.qrCodeUrl}
           copied={hostGame.copied}
           joinUrl={hostGame.joinUrl}
@@ -477,7 +478,13 @@ function App() {
           hostCancelTimer={hostGame.hostCancelTimer}
           hostRestoreTimer={hostGame.hostRestoreTimer}
           hostToggleTimer={hostGame.hostToggleTimer}
+          hostPauseTimer={hostGame.hostPauseTimer}
+          hostResumeTimer={hostGame.hostResumeTimer}
+          hostAddTime={hostGame.hostAddTime}
+          hostSetNextTimer={hostGame.hostSetNextTimer}
           hostRemovePlayer={hostGame.hostRemovePlayer}
+          hostSetPlayerInactive={hostGame.hostSetPlayerInactive}
+          hostSoftBootPlayers={hostGame.hostSoftBootPlayers}
           hostPlayAgain={hostGame.hostPlayAgain}
           hostChangeGame={hostGame.hostChangeGame}
           gamesList={hostGame.gamesList}
@@ -500,8 +507,10 @@ function App() {
           playerTimeLeft={playerGame.playerTimeLeft}
           playerSelectedIdx={playerGame.playerSelectedIdx}
           playerFeedback={playerGame.playerFeedback}
+          timerToast={playerGame.timerToast}
           error={playerGame.error}
           submitAnswer={playerGame.submitAnswer}
+          rejoinActive={playerGame.rejoinActive}
           disconnectSession={playerGame.disconnectSession}
           exitGame={playerGame.exitGame}
         />
@@ -700,6 +709,8 @@ function App() {
           hostEndMarathon={marathonHost.hostEndMarathon}
           exitMarathon={marathonHost.exitMarathon}
           hostRemovePlayer={marathonHost.hostRemovePlayer}
+          hostSetPlayerInactive={marathonHost.hostSetPlayerInactive}
+          hostSoftBootPlayers={marathonHost.hostSoftBootPlayers}
           hostPlayAgain={marathonHost.hostPlayAgain}
           hostChangeGame={marathonHost.hostChangeGame}
           gamesList={marathonHost.gamesList}
@@ -729,6 +740,7 @@ function App() {
           isFinished={marathonPlayer.isFinished}
           submitAnswer={marathonPlayer.submitAnswer}
           advanceToNextQuestion={marathonPlayer.advanceToNextQuestion}
+          rejoinActive={marathonPlayer.rejoinActive}
           exitGame={marathonPlayer.exitMarathon}
         />
         <Suspense fallback={null}>

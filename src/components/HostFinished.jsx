@@ -32,6 +32,7 @@ export function HostFinished({
   const [modalQuestions, setModalQuestions] = useState([]);
   const [newSelectedQuestionTypes, setNewSelectedQuestionTypes] = useState(['MULTIPLE_CHOICE', 'SORTING', 'DRAG_DROP', 'DROP_DOWN', 'CATEGORIZE', 'DISCUSSION']);
   const [showScoreboardModal, setShowScoreboardModal] = useState(false);
+  const [questionFilter, setQuestionFilter] = useState('all'); // 'all' | 'needs_review' | 'perfect'
 
   // Options for Play Again Modal
   const [playAgainQuestions, setPlayAgainQuestions] = useState([]);
@@ -218,29 +219,51 @@ export function HostFinished({
     if (!hostPlayers.length) return null;
     let best = null;
     let bestVal = 0;
+    const gradedQuestions = questions.filter(q => q.type !== 'DISCUSSION');
     hostPlayers.forEach(p => {
       const s = p.marathon_stats || {};
-      if ((s.best_streak || 0) > bestVal) {
-        bestVal = s.best_streak || 0;
+      let playerBest = s.best_streak || 0;
+      if (!playerBest && gradedQuestions.length > 0) {
+        let cur = 0;
+        const answers = p.answers || {};
+        for (const q of gradedQuestions) {
+          if (isStoredAnswerCorrect(answers[q.id])) {
+            cur++;
+            if (cur > playerBest) playerBest = cur;
+          } else {
+            cur = 0;
+          }
+        }
+      }
+      if (playerBest > bestVal) {
+        bestVal = playerBest;
         best = p;
       }
     });
     return best ? { player: best, streak: bestVal } : null;
-  }, [hostPlayers]);
+  }, [hostPlayers, questions]);
 
   const mostCorrectChampion = useMemo(() => {
     if (!hostPlayers.length) return null;
     let best = null;
     let bestVal = 0;
+    const gradedQuestions = questions.filter(q => q.type !== 'DISCUSSION');
     hostPlayers.forEach(p => {
       const c = p.marathon_stats || {};
-      if ((c.correct_count || 0) > bestVal) {
-        bestVal = c.correct_count || 0;
+      let playerCorrect = c.correct_count || 0;
+      if (!playerCorrect && gradedQuestions.length > 0) {
+        const answers = p.answers || {};
+        for (const q of gradedQuestions) {
+          if (isStoredAnswerCorrect(answers[q.id])) playerCorrect++;
+        }
+      }
+      if (playerCorrect > bestVal) {
+        bestVal = playerCorrect;
         best = p;
       }
     });
     return best ? { player: best, count: bestVal } : null;
-  }, [hostPlayers]);
+  }, [hostPlayers, questions]);
 
   // Compute stats for each question
   const questionStats = useMemo(() => {
@@ -257,26 +280,39 @@ export function HostFinished({
           correctCount++;
         } else if (isStoredAnswerIncorrect(playerAnswers[q.id])) {
           wrongCount++;
-        } else {
+        } else if (!player.is_inactive) {
           unansweredCount++;
         }
       });
 
-      const totalPlayers = hostPlayers.length;
+      const totalParticipants = correctCount + wrongCount + unansweredCount;
       const totalMissed = wrongCount + unansweredCount;
-      const wrongPercentage = totalPlayers > 0 ? Math.round((totalMissed / totalPlayers) * 100) : 0;
+      const wrongPercentage = totalParticipants > 0 ? Math.round((totalMissed / totalParticipants) * 100) : 0;
+      const correctPercentage = totalParticipants > 0 ? Math.round((correctCount / totalParticipants) * 100) : 100;
 
       return {
         question: q,
         correctCount,
         wrongCount,
         unansweredCount,
+        totalParticipants,
         totalMissed,
         wrongPercentage,
+        correctPercentage,
       };
     })
     .sort((a, b) => b.totalMissed - a.totalMissed || b.wrongPercentage - a.wrongPercentage);
   }, [questions, hostPlayers]);
+
+  const filteredQuestionStats = useMemo(() => {
+    if (questionFilter === 'needs_review') {
+      return questionStats.filter(s => s.question.type !== 'DISCUSSION' && s.correctPercentage < 70);
+    }
+    if (questionFilter === 'perfect') {
+      return questionStats.filter(s => s.question.type !== 'DISCUSSION' && s.totalMissed === 0);
+    }
+    return questionStats;
+  }, [questionStats, questionFilter]);
 
   const toggleExpand = (qId) => {
     setExpandedQuestionId(expandedQuestionId === qId ? null : qId);
@@ -320,243 +356,307 @@ export function HostFinished({
     );
   };
 
+  const hasPlayAgain = Boolean(hostPlayAgain);
+  const hasChangeGame = Boolean(hostChangeGame && gamesList && gamesList.length > 0);
+
   return (
     <div className="w-full text-left">
-      <div className="text-center mb-6">
-        <h1 className="text-4xl font-extrabold tracking-tight bg-gradient-to-r from-red-400 to-orange-400 bg-clip-text text-transparent">🏆 Game Over!</h1>
-        <h2 className="text-xl font-bold text-slate-700 mt-1">Final Standings & Performance Review</h2>
+      {/* Compact Top Header Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3 pb-3 mb-4 border-b border-slate-100">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2.5 flex-wrap">
+            <h1 className="text-2xl md:text-3xl font-extrabold tracking-tight bg-gradient-to-r from-red-400 to-orange-400 bg-clip-text text-transparent m-0">
+              🏆 Game Over!
+            </h1>
+            <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600">
+              {gameTitle || 'Dahoot Game'}
+            </span>
+          </div>
+          <p className="text-xs text-slate-500 mt-0.5 m-0">
+            {hostPlayers.length} {hostPlayers.length === 1 ? 'player' : 'players'} • {questions.length} {questions.length === 1 ? 'question' : 'questions'} • Room {roomCode}
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+          <button
+            type="button"
+            className="flex-1 sm:flex-initial justify-center whitespace-nowrap px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-100 border border-slate-200 text-slate-700 hover:bg-slate-200 transition-colors flex items-center gap-1.5 cursor-pointer"
+            onClick={() => setShowScoreboardModal(true)}
+            disabled={isRestarting}
+          >
+            <List className="w-3.5 h-3.5 shrink-0" />
+            <span>Scoreboard</span>
+          </button>
+          <button
+            type="button"
+            className="flex-1 sm:flex-initial justify-center whitespace-nowrap px-3 py-1.5 rounded-xl text-xs font-bold bg-emerald-600 border border-emerald-700 text-white hover:bg-emerald-700 transition-colors flex items-center gap-1.5 cursor-pointer"
+            onClick={() => exportResultsCsv({ gameTitle, roomCode, isMarathon, hostPlayers, questions })}
+            disabled={isRestarting}
+          >
+            <Download className="w-3.5 h-3.5 shrink-0" />
+            <span>Export CSV</span>
+          </button>
+          <button
+            type="button"
+            className="flex-1 sm:flex-initial justify-center whitespace-nowrap px-3 py-1.5 rounded-xl text-xs font-bold bg-white border border-slate-200 text-slate-600 hover:bg-rose-50 hover:text-rose-600 hover:border-rose-200 transition-colors flex items-center gap-1.5 cursor-pointer"
+            onClick={hostEndGame}
+            disabled={isRestarting}
+          >
+            <Home className="w-3.5 h-3.5 shrink-0" />
+            <span>Close Room</span>
+          </button>
+        </div>
       </div>
 
-      <div className="flex flex-col lg:flex-row gap-8 items-stretch justify-center">
-        {/* Left Column: Podium Standings & Control */}
-        <div className="lg:w-5/12 flex flex-col items-center bg-white border border-slate-150 rounded-2xl p-6 shadow-sm">
-          <h3 className="text-lg font-bold text-slate-800 mb-2">Podium Finishers</h3>
-          <div className="podium-container mx-auto">
-            {/* 2nd Place */}
-            {hostPlayers[1] && (
-              <div className="podium-step podium-step-2">
-                <div className="podium-player-info" style={{ animationDelay: '0.9s', animationFillMode: 'both' }}>
-                  <div className="podium-avatar podium-avatar-2">
-                    {hostPlayers[1].name.charAt(0).toUpperCase()}
+      {/* Viewport-fitted 2-column grid */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 lg:h-[calc(100vh-12rem)] lg:min-h-[430px] lg:max-h-[640px]">
+        {/* Left Column: Compact Podium, Awards & Primary Actions */}
+        <div className="lg:col-span-5 flex flex-col justify-between bg-white border border-slate-200/80 rounded-2xl p-4 shadow-xs min-h-0">
+          <div>
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-extrabold uppercase tracking-wider text-slate-500 m-0">Podium Finishers</h3>
+              {hostPlayers.length > 3 && (
+                <button
+                  type="button"
+                  onClick={() => setShowScoreboardModal(true)}
+                  className="text-[11px] font-bold text-rose-500 hover:underline cursor-pointer bg-transparent border-none p-0"
+                >
+                  +{hostPlayers.length - 3} more
+                </button>
+              )}
+            </div>
+
+            <div className="podium-container-compact mx-auto">
+              {/* 2nd Place */}
+              {hostPlayers[1] && (
+                <div className="podium-step podium-step-2">
+                  <div className="podium-player-info" style={{ animationDelay: '0.9s', animationFillMode: 'both' }}>
+                    <div className="podium-avatar podium-avatar-2">
+                      {hostPlayers[1].name.charAt(0).toUpperCase()}
+                    </div>
+                    <span className="podium-player-name text-xs">{hostPlayers[1].name}</span>
+                    <span className="podium-player-score-badge podium-player-score-badge-2">
+                      {hostPlayers[1].score} pts
+                    </span>
                   </div>
-                  <span className="podium-player-name">{hostPlayers[1].name}</span>
-                  <span className="podium-player-score-badge podium-player-score-badge-2">
-                    {hostPlayers[1].score} pts
-                  </span>
-                </div>
-                <div className="podium-block podium-block-2">
-                  <span className="podium-number">2</span>
-                  <div className="absolute bottom-2 text-[9px] uppercase font-black text-slate-500 tracking-wider">Silver</div>
-                </div>
-              </div>
-            )}
-            {/* 1st Place */}
-            {hostPlayers[0] && (
-              <div className="podium-step podium-step-1">
-                <div className="podium-player-info" style={{ animationDelay: '1.2s', animationFillMode: 'both' }}>
-                  <div className="absolute -top-7 text-2xl animate-crown-drop">👑</div>
-                  <div className="podium-avatar podium-avatar-1">
-                    {hostPlayers[0].name.charAt(0).toUpperCase()}
+                  <div className="podium-block podium-block-2">
+                    <span className="podium-number">2</span>
+                    <div className="absolute bottom-1.5 text-[8px] uppercase font-black text-slate-500 tracking-wider">Silver</div>
                   </div>
-                  <span className="podium-player-name">{hostPlayers[0].name}</span>
-                  <span className="podium-player-score-badge podium-player-score-badge-1">
-                    {hostPlayers[0].score} pts
-                  </span>
                 </div>
-                <div className="podium-block podium-block-1">
-                  <span className="podium-number">1</span>
-                  <div className="absolute bottom-2.5 text-[9px] uppercase font-black text-amber-700 tracking-wider">Champion</div>
-                </div>
-              </div>
-            )}
-            {/* 3rd Place */}
-            {hostPlayers[2] && (
-              <div className="podium-step podium-step-3">
-                <div className="podium-player-info" style={{ animationDelay: '0.6s', animationFillMode: 'both' }}>
-                  <div className="podium-avatar podium-avatar-3">
-                    {hostPlayers[2].name.charAt(0).toUpperCase()}
+              )}
+              {/* 1st Place */}
+              {hostPlayers[0] && (
+                <div className="podium-step podium-step-1">
+                  <div className="podium-player-info" style={{ animationDelay: '1.2s', animationFillMode: 'both' }}>
+                    <div className="absolute -top-5 text-xl animate-crown-drop">👑</div>
+                    <div className="podium-avatar podium-avatar-1">
+                      {hostPlayers[0].name.charAt(0).toUpperCase()}
+                    </div>
+                    <span className="podium-player-name text-sm">{hostPlayers[0].name}</span>
+                    <span className="podium-player-score-badge podium-player-score-badge-1">
+                      {hostPlayers[0].score} pts
+                    </span>
                   </div>
-                  <span className="podium-player-name">{hostPlayers[2].name}</span>
-                  <span className="podium-player-score-badge podium-player-score-badge-3">
-                    {hostPlayers[2].score} pts
-                  </span>
+                  <div className="podium-block podium-block-1">
+                    <span className="podium-number">1</span>
+                    <div className="absolute bottom-1.5 text-[8px] uppercase font-black text-amber-700 tracking-wider">Champion</div>
+                  </div>
                 </div>
-                <div className="podium-block podium-block-3">
-                  <span className="podium-number">3</span>
-                  <div className="absolute bottom-2 text-[9px] uppercase font-black text-orange-800 tracking-wider">Bronze</div>
+              )}
+              {/* 3rd Place */}
+              {hostPlayers[2] && (
+                <div className="podium-step podium-step-3">
+                  <div className="podium-player-info" style={{ animationDelay: '0.6s', animationFillMode: 'both' }}>
+                    <div className="podium-avatar podium-avatar-3">
+                      {hostPlayers[2].name.charAt(0).toUpperCase()}
+                    </div>
+                    <span className="podium-player-name text-xs">{hostPlayers[2].name}</span>
+                    <span className="podium-player-score-badge podium-player-score-badge-3">
+                      {hostPlayers[2].score} pts
+                    </span>
+                  </div>
+                  <div className="podium-block podium-block-3">
+                    <span className="podium-number">3</span>
+                    <div className="absolute bottom-1 text-[8px] uppercase font-black text-orange-800 tracking-wider">Bronze</div>
+                  </div>
                 </div>
+              )}
+              {!hostPlayers[0] && (
+                <div className="text-slate-400 italic text-sm my-auto">No players finished the game.</div>
+              )}
+            </div>
+
+            {(streakChampion || mostCorrectChampion) && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-2">
+                {streakChampion && (
+                  <div className="bg-amber-50 border border-amber-200/80 rounded-xl px-3 py-2 flex flex-col justify-center">
+                    <span className="text-[10px] font-extrabold uppercase tracking-wider text-amber-600">🔥 Streak Champ</span>
+                    <span className="text-xs font-bold text-amber-900 truncate" title={`${streakChampion.player.name} — ${streakChampion.streak} in a row`}>
+                      {streakChampion.player.name} • {streakChampion.streak}
+                    </span>
+                  </div>
+                )}
+                {mostCorrectChampion && (
+                  <div className="bg-emerald-50 border border-emerald-200/80 rounded-xl px-3 py-2 flex flex-col justify-center">
+                    <span className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-600">🎯 Most Correct</span>
+                    <span className="text-xs font-bold text-emerald-900 truncate" title={`${mostCorrectChampion.player.name} — ${mostCorrectChampion.count} correct`}>
+                      {mostCorrectChampion.player.name} • {mostCorrectChampion.count}
+                    </span>
+                  </div>
+                )}
               </div>
-            )}
-            {!hostPlayers[0] && (
-              <div className="text-slate-400 italic text-sm my-auto">No players finished the game.</div>
             )}
           </div>
 
-          {(streakChampion || mostCorrectChampion) && (
-            <div className="w-full mt-4 space-y-2">
-              {streakChampion && (
-                <div className="flex items-center justify-between bg-amber-50 border border-amber-200 rounded-xl px-4 py-2.5">
-                  <span className="text-xs font-extrabold uppercase tracking-wider text-amber-600">Streak Champion</span>
-                  <span className="text-sm font-bold text-amber-800">
-                    {streakChampion.player.name} — {streakChampion.streak} in a row
-                  </span>
-                </div>
+          {/* 2-Column Primary Restart Actions */}
+          {(hasPlayAgain || hasChangeGame) && (
+            <div className={`grid ${hasPlayAgain && hasChangeGame ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-1'} gap-2.5 pt-3 mt-3 border-t border-slate-100`}>
+              {hasPlayAgain && (
+                <button
+                  type="button"
+                  className="btn btn-primary !py-2.5 !px-3 !text-xs sm:!text-sm"
+                  onClick={handleOpenPlayAgainModal}
+                  disabled={isRestarting}
+                >
+                  {isRestarting ? (
+                    <>
+                      <div className="animate-spin rounded-full h-3.5 w-3.5 border-2 border-current border-t-transparent shrink-0" />
+                      Resetting...
+                    </>
+                  ) : (
+                    <>
+                      <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+                      Play Again
+                    </>
+                  )}
+                </button>
               )}
-              {mostCorrectChampion && (
-                <div className="flex items-center justify-between bg-emerald-50 border border-emerald-200 rounded-xl px-4 py-2.5">
-                  <span className="text-xs font-extrabold uppercase tracking-wider text-emerald-600">Most Correct</span>
-                  <span className="text-sm font-bold text-emerald-800">
-                    {mostCorrectChampion.player.name} — {mostCorrectChampion.count} correct
-                  </span>
-                </div>
+
+              {hasChangeGame && (
+                <button
+                  type="button"
+                  className="btn btn-secondary !py-2.5 !px-3 !text-xs sm:!text-sm"
+                  onClick={() => setShowChangeGameModal(true)}
+                  disabled={isRestarting}
+                >
+                  <Shuffle className="w-3.5 h-3.5 shrink-0" />
+                  Different Quiz
+                </button>
               )}
             </div>
           )}
-
-          <div className="w-full mt-auto flex flex-col gap-3 pt-6">
-            {hostPlayAgain && (
-              <button 
-                className="btn btn-primary"
-                onClick={handleOpenPlayAgainModal}
-                disabled={isRestarting}
-              >
-                {isRestarting ? (
-                  <>
-                    <div className="animate-spin rounded-full h-4 w-4 border-2 border-current border-t-transparent shrink-0" />
-                    Resetting Session...
-                  </>
-                ) : (
-                  <>
-                    <RotateCcw className="w-4 h-4 shrink-0" />
-                    Play Again (Same Quiz)
-                  </>
-                )}
-              </button>
-            )}
-            
-            {hostChangeGame && gamesList && gamesList.length > 0 && (
-              <button 
-                className="btn btn-secondary"
-                onClick={() => setShowChangeGameModal(true)}
-                disabled={isRestarting}
-              >
-                <Shuffle className="w-4 h-4 shrink-0" />
-                Host a Different Quiz
-              </button>
-            )}
-
-            <button 
-              className="btn bg-emerald-600 border border-emerald-700 text-white hover:bg-emerald-700 hover:shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer"
-              onClick={() => exportResultsCsv({ gameTitle, roomCode, isMarathon, hostPlayers, questions })}
-              disabled={isRestarting}
-            >
-              <Download className="w-4 h-4 shrink-0" />
-              Download Results (CSV)
-            </button>
-
-            <button 
-              className="btn bg-slate-100 border border-slate-200 text-slate-600 hover:bg-slate-200 hover:text-slate-800 hover:shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer"
-              onClick={() => setShowScoreboardModal(true)}
-              disabled={isRestarting}
-            >
-              <List className="w-4 h-4 shrink-0" />
-              View Full Scoreboard
-            </button>
-
-            <button 
-              className="btn bg-slate-100 border border-slate-200 text-slate-600 hover:bg-slate-200 hover:text-slate-800 hover:shadow-md"
-              onClick={hostEndGame}
-              disabled={isRestarting}
-            >
-              <Home className="w-4 h-4 shrink-0" />
-              Close Room & Return Home
-            </button>
-          </div>
         </div>
 
-        {/* Right Column: Question Difficulty Insights */}
-        <div className="lg:w-7/12 bg-slate-50/50 border border-slate-150 rounded-2xl p-6 shadow-sm flex flex-col">
-          <div className="mb-4">
-            <h3 className="text-lg font-bold text-slate-800 flex items-center gap-2">
-              <span>📊</span> Class Performance Review
-            </h3>
-            <p className="text-xs text-slate-500 mt-1">
-              Questions are sorted by difficulty (most missed first). Click any question to reveal details and the correct answer key.
-            </p>
+        {/* Right Column: Filterable & Internally Scrollable Question Insights */}
+        <div className="lg:col-span-7 bg-slate-50/60 border border-slate-200/80 rounded-2xl p-4 shadow-xs flex flex-col min-h-0 overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-3 shrink-0">
+            <div>
+              <h3 className="text-sm font-extrabold text-slate-800 flex items-center gap-1.5 m-0">
+                <span>📊</span> Class Performance Review
+              </h3>
+              <p className="text-[11px] text-slate-500 m-0">
+                Sorted by most missed. Click any row for answer breakdown.
+              </p>
+            </div>
+
+            {/* Filter Chips */}
+            <div className="flex flex-wrap items-center gap-1.5">
+              {[
+                { id: 'all', label: `All (${questionStats.length})` },
+                {
+                  id: 'needs_review',
+                  label: `Needs Review (${questionStats.filter(s => s.question.type !== 'DISCUSSION' && s.correctPercentage < 70).length})`
+                },
+                {
+                  id: 'perfect',
+                  label: `100% (${questionStats.filter(s => s.question.type !== 'DISCUSSION' && s.totalMissed === 0).length})`
+                }
+              ].map((chip) => (
+                <button
+                  key={chip.id}
+                  type="button"
+                  onClick={() => setQuestionFilter(chip.id)}
+                  className={`px-2.5 py-1 rounded-full text-[11px] font-bold transition-colors cursor-pointer border ${
+                    questionFilter === chip.id
+                      ? 'bg-slate-800 text-white border-slate-800'
+                      : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
+                  }`}
+                >
+                  {chip.label}
+                </button>
+              ))}
+            </div>
           </div>
 
-          <div className="space-y-3 overflow-y-auto flex-1 min-h-0 pr-1">
-            {questionStats.map((stats, idx) => {
+          <div className="space-y-2 overflow-y-auto flex-1 min-h-0 pr-1">
+            {filteredQuestionStats.map((stats, idx) => {
               const q = stats.question;
               const isExpanded = expandedQuestionId === q.id;
-              const total = hostPlayers.length;
+              const total = stats.totalParticipants;
 
               const correctPercent = total > 0 ? (stats.correctCount / total) * 100 : 0;
               const wrongPercent = total > 0 ? (stats.wrongCount / total) * 100 : 0;
               const unansweredPercent = total > 0 ? (stats.unansweredCount / total) * 100 : 0;
 
-              // Color of the difficulty badge
               let badgeClass = "bg-amber-50 text-amber-600 border border-amber-200";
-              if (stats.totalMissed === 0) {
+              if (q.type === 'DISCUSSION') {
+                badgeClass = "bg-sky-50 text-sky-600 border border-sky-200";
+              } else if (stats.totalMissed === 0) {
                 badgeClass = "bg-emerald-50 text-emerald-600 border border-emerald-100";
               } else if (stats.wrongPercentage >= 50) {
                 badgeClass = "bg-rose-50 text-rose-600 border border-rose-200";
               }
 
               return (
-                <div key={q.id} className="transition-all duration-200">
-                  {/* Question Row Clickable Header */}
+                <div key={q.id} className="transition-all duration-150">
                   <button
+                    type="button"
                     onClick={() => toggleExpand(q.id)}
-                    className={`w-full text-left bg-white border hover:border-slate-300 hover:shadow-xs rounded-xl p-4 transition-all flex flex-col gap-2 cursor-pointer ${
-                      isExpanded ? 'border-slate-300 shadow-xs' : 'border-slate-150'
+                    className={`w-full text-left bg-white border hover:border-slate-300 hover:shadow-2xs rounded-xl p-3 transition-all flex flex-col gap-1.5 cursor-pointer ${
+                      isExpanded ? 'border-slate-300 shadow-xs' : 'border-slate-200/80'
                     }`}
                   >
-                    <div className="flex items-start justify-between w-full gap-3">
-                      <div className="flex flex-col gap-1">
-                        <div className="flex items-center gap-2">
-                          <span className="text-xs font-extrabold text-[#ff85a2] uppercase tracking-wider bg-pink-50 px-2 py-0.5 rounded-md">
-                            Q{idx + 1}
-                          </span>
-                          <span className="text-[10px] font-extrabold text-slate-400 bg-slate-100 px-1.5 py-0.5 rounded uppercase tracking-wider">
-                            {q.type?.replace('_', ' ')}
-                          </span>
-                        </div>
-                        <span className="text-slate-800 font-bold text-sm line-clamp-2 mt-1">
+                    <div className="flex items-center justify-between w-full gap-2.5">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="text-[11px] font-extrabold text-[#ff85a2] uppercase tracking-wider bg-pink-50 px-2 py-0.5 rounded-md shrink-0">
+                          Q{idx + 1}
+                        </span>
+                        <span className="text-slate-800 font-bold text-xs sm:text-sm truncate">
                           {q.text}
                         </span>
                       </div>
 
-                      {/* Difficulty Badge */}
-                      <span className={`text-[11px] font-extrabold px-2.5 py-1 rounded-full shrink-0 ${badgeClass}`}>
-                        {stats.totalMissed === 0 ? (
-                          "100% Correct 🎉"
-                        ) : (
-                          `${stats.totalMissed} Missed (${stats.wrongPercentage}%)`
-                        )}
-                      </span>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <span className="hidden sm:inline-block text-[9px] font-extrabold text-slate-400 bg-slate-100 px-1.5 py-0.5 rounded uppercase tracking-wider">
+                          {q.type?.replace('_', ' ')}
+                        </span>
+                        <span className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full ${badgeClass}`}>
+                          {q.type === 'DISCUSSION'
+                            ? 'Discussion'
+                            : stats.totalMissed === 0
+                              ? '100% 🎉'
+                              : `${stats.totalMissed} Missed (${stats.wrongPercentage}%)`}
+                        </span>
+                      </div>
                     </div>
 
-                    {/* Progress Bar of Correctness */}
                     {total > 0 && (
-                      <div className="mt-1 w-full">
-                        <div className="h-1.5 w-full bg-slate-100 rounded-full overflow-hidden flex">
+                      <div className="flex items-center gap-2 w-full">
+                        <div className="h-1.5 flex-1 bg-slate-100 rounded-full overflow-hidden flex">
                           {correctPercent > 0 && <div className="bg-emerald-400 h-full" style={{ width: `${correctPercent}%` }} />}
                           {wrongPercent > 0 && <div className="bg-rose-400 h-full" style={{ width: `${wrongPercent}%` }} />}
                           {unansweredPercent > 0 && <div className="bg-slate-300 h-full" style={{ width: `${unansweredPercent}%` }} />}
                         </div>
-                        <div className="flex justify-between text-[10px] text-slate-450 font-bold mt-1">
-                          <span className="text-emerald-600">{stats.correctCount} correct</span>
-                          <span className="text-rose-500">{stats.wrongCount} incorrect</span>
-                          {stats.unansweredCount > 0 && <span className="text-slate-500">{stats.unansweredCount} unanswered</span>}
-                        </div>
+                        <span className="text-[10px] font-bold text-slate-500 tabular-nums shrink-0">
+                          {stats.correctCount}/{total}
+                        </span>
                       </div>
                     )}
                   </button>
 
-                  {/* Expanded Content Details */}
                   {isExpanded && (
-                    <div className="bg-slate-50 border border-slate-300 border-t-0 -mt-2 mb-3 rounded-b-xl p-4 text-xs shadow-inner animate-fade-in">
+                    <div className="bg-white border border-slate-300 border-t-0 -mt-1.5 mb-1.5 rounded-b-xl p-3 text-xs shadow-inner animate-fade-in">
                       {renderCorrectAnswer(q)}
                     </div>
                   )}
@@ -564,9 +664,9 @@ export function HostFinished({
               );
             })}
 
-            {questions.length === 0 && (
-              <div className="text-center py-10 text-slate-400 italic text-sm">
-                No questions found to review.
+            {filteredQuestionStats.length === 0 && (
+              <div className="text-center py-8 text-slate-400 italic text-xs">
+                {questions.length === 0 ? 'No questions found to review.' : 'No questions match this filter.'}
               </div>
             )}
           </div>

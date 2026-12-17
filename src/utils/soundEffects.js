@@ -197,6 +197,15 @@ export function playRoundComplete() {
   });
 }
 
+export function playTimerTick(isUrgent = false) {
+  playTone({
+    freq: isUrgent ? 880 : 620,
+    type: 'sine',
+    duration: 0.05,
+    gain: isUrgent ? 0.11 : 0.06
+  });
+}
+
 export function playVictory() {
   if (isSfxMuted()) return;
   duckBackgroundMusic(1400);

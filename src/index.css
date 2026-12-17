@@ -86,7 +86,7 @@ body {
 
 /* App Container Utility */
 @utility app-container {
-  @apply flex flex-col items-center justify-center flex-grow p-6 max-w-6xl mx-auto w-full;
+  @apply flex flex-col items-center justify-center flex-grow p-3 sm:p-6 max-w-6xl mx-auto w-full;
 }
 
 @utility scrollbar-none {
@@ -98,7 +98,7 @@ body {
 
 /* Layout Panels */
 @utility panel {
-  @apply bg-white/90 border border-slate-200/50 backdrop-blur-md rounded-2xl p-10 w-full max-w-lg shadow-xl text-center relative overflow-hidden before:content-[''] before:absolute before:top-0 before:left-0 before:right-0 before:h-1.5 before:bg-gradient-to-r before:from-school-primary before:to-school-accent animate-fade-in;
+  @apply bg-white/90 border border-slate-200/50 backdrop-blur-md rounded-2xl p-5 sm:p-8 md:p-10 w-full max-w-lg shadow-xl text-center relative overflow-hidden before:content-[''] before:absolute before:top-0 before:left-0 before:right-0 before:h-1.5 before:bg-gradient-to-r before:from-school-primary before:to-school-accent animate-fade-in;
 }
 
 @utility panel-large {
@@ -156,7 +156,7 @@ p.subtitle {
 
 /* Primary, Secondary, Link Button utilities */
 @utility btn {
-  @apply inline-flex items-center justify-center px-7 py-3.5 text-base font-bold rounded-full cursor-pointer transition-all gap-2 w-full shadow-sm hover:scale-105 active:scale-95 disabled:opacity-55 disabled:cursor-not-allowed disabled:scale-100;
+  @apply inline-flex items-center justify-center px-5 py-3 sm:px-7 sm:py-3.5 text-sm sm:text-base font-bold rounded-full cursor-pointer transition-all gap-2 w-full shadow-sm hover:scale-105 active:scale-95 disabled:opacity-55 disabled:cursor-not-allowed disabled:scale-100;
 }
 
 @utility btn-primary {
@@ -180,7 +180,7 @@ p.subtitle {
 }
 
 @utility btn-lg {
-  @apply px-9 py-4 text-lg;
+  @apply px-6 py-3 sm:px-9 sm:py-4 text-base sm:text-lg;
 }
 
 @utility btn-link {
@@ -213,7 +213,7 @@ p.subtitle {
 
 /* Lobbies utilities */
 @utility room-header {
-  @apply flex justify-between items-center border-b border-dashed border-slate-200 pb-6 mb-8 flex-wrap gap-4;
+  @apply flex justify-between items-center border-b border-dashed border-slate-200 pb-4 sm:pb-6 mb-5 sm:mb-8 flex-wrap gap-4;
 }
 
 @utility room-pin-display {
@@ -225,7 +225,7 @@ p.subtitle {
 }
 
 @utility pin-value {
-  @apply text-4xl font-extrabold text-rose-400 tracking-wide;
+  @apply text-3xl sm:text-4xl font-extrabold text-rose-400 tracking-wide;
 }
 
 @utility room-stats {
@@ -280,7 +280,7 @@ p.subtitle {
 }
 
 @utility leaderboard-item {
-  @apply flex items-center justify-between px-6 py-4.5 bg-white border border-slate-200/80 rounded-2xl shadow-sm transition-all hover:bg-slate-50 hover:translate-x-1 hover:shadow-md animate-pop-in;
+  @apply flex items-center justify-between px-3.5 sm:px-6 py-3 sm:py-4.5 bg-white border border-slate-200/80 rounded-2xl shadow-sm transition-all hover:bg-slate-50 hover:translate-x-1 hover:shadow-md animate-pop-in;
 }
 
 @utility leaderboard-rank {
@@ -379,6 +379,24 @@ p.subtitle {
   & .podium-number { @apply text-3xl font-black text-orange-900/80 drop-shadow-sm select-none; }
 }
 
+/* Compact podium variant for viewport-fitted results screen */
+@utility podium-container-compact {
+  @apply flex items-end justify-center gap-3 md:gap-5 h-[205px] mt-4 mb-2 max-w-full overflow-visible px-2;
+  & .podium-step { @apply w-24 md:w-28; }
+  & .podium-step-1 { @apply w-28 md:w-32; }
+  & .podium-player-info { @apply mb-2; }
+  & .podium-avatar-1 { @apply w-12 h-12 text-lg border-[3px]; }
+  & .podium-avatar-2 { @apply w-10 h-10 text-sm; }
+  & .podium-avatar-3 { @apply w-10 h-10 text-sm; }
+  & .podium-block { @apply pt-2 rounded-t-2xl; }
+  & .podium-block-1 { @apply h-[104px]; }
+  & .podium-block-2 { @apply h-[76px]; }
+  & .podium-block-3 { @apply h-[54px]; }
+  & .podium-block-1 .podium-number { @apply text-3xl; }
+  & .podium-block-2 .podium-number { @apply text-2xl; }
+  & .podium-block-3 .podium-number { @apply text-xl; }
+}
+
 /* Student feedback view utilities */
 @utility feedback-screen {
   @apply p-8 text-center;
@@ -415,7 +433,7 @@ p.subtitle {
 
 /* Lobby layout components utilities */
 @utility lobby-content-layout {
-  @apply grid grid-cols-1 md:grid-cols-[320px_1fr] gap-8 mt-8 text-left;
+  @apply grid grid-cols-1 md:grid-cols-[320px_1fr] gap-5 sm:gap-8 mt-5 sm:mt-8 text-left;
 }
 
 @utility lobby-share-panel {

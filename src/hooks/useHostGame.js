@@ -1,20 +1,53 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { pb } from '../pb';
-import { DEFAULT_QUESTIONS, SAMPLE_GAMES } from '../constants';
+import { SAMPLE_GAMES } from '../constants';
 import { generateUniquePin } from '../utils/roomPin';
 import { generateVocabQuestions } from '../utils/vocabQuestionGenerator';
+import { getEffectiveTimerLimit, getRemainingSeconds, isRoomTimerPaused } from '../utils/timer';
+import { playTimerTick } from '../utils/soundEffects';
 
-export function useHostGame(view, setView, hasPinFromUrl = false) {
+function sortPlayersStable(list) {
+  return [...list].sort((a, b) => {
+    if ((b.score || 0) !== (a.score || 0)) return (b.score || 0) - (a.score || 0);
+    return (a.name || '').localeCompare(b.name || '') || a.id.localeCompare(b.id);
+  });
+}
+
+function buildRoundBaseline(players) {
+  const sorted = sortPlayersStable(players);
+  const baseline = {};
+  sorted.forEach((p, idx) => {
+    baseline[p.id] = { score: p.score || 0, rank: idx + 1 };
+  });
+  return baseline;
+}
+
+export function useHostGame(view, setView) {
   const [gamesList, setGamesList] = useState([]);
   const [hostRoom, setHostRoom] = useState(null);
   const [hostPlayers, setHostPlayers] = useState([]);
   const [questions, setQuestions] = useState([]);
   const [hostTimeLeft, setHostTimeLeft] = useState(20);
+  const [roundBaseline, setRoundBaseline] = useState({});
   const [qrCodeUrl, setQrCodeUrl] = useState('');
   const [copied, setCopied] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [currentOptions, setCurrentOptions] = useState({});
+
+  const hostRoomRef = useRef(hostRoom);
+  const hostPlayersRef = useRef(hostPlayers);
+  const transitioningRef = useRef(false);
+  const lastTickSecondRef = useRef(null);
+  const nextTimerOverriddenRef = useRef(false);
+
+  useEffect(() => {
+    hostRoomRef.current = hostRoom;
+  }, [hostRoom]);
+
+  useEffect(() => {
+    hostPlayersRef.current = hostPlayers;
+  }, [hostPlayers]);
 
   // Fetch games list
   const fetchGames = async () => {
@@ -59,37 +92,33 @@ export function useHostGame(view, setView, hasPinFromUrl = false) {
   useEffect(() => {
     if (view !== 'host' || !hostRoom) return;
 
-    let fetchTimeout = null;
-
     const fetchPlayers = async () => {
       try {
         const list = await pb.collection('dahoot_players').getFullList({
           filter: pb.filter("room_id = {:roomId}", { roomId: hostRoom.id }),
           sort: '-score'
         });
-        // Stable sort client-side: score desc, then name/id asc
-        list.sort((a, b) => {
-          if (b.score !== a.score) return b.score - a.score;
-          return (a.name || '').localeCompare(b.name || '') || a.id.localeCompare(b.id);
-        });
-        setHostPlayers(list);
+        setHostPlayers(sortPlayersStable(list));
       } catch (err) {
         console.error("Error fetching players:", err);
       }
     };
 
-    const debouncedFetchPlayers = () => {
-      if (fetchTimeout) clearTimeout(fetchTimeout);
-      fetchTimeout = setTimeout(fetchPlayers, 100);
-    };
-
     fetchPlayers();
 
-    // Subscribe to players collection to update lobby/scores in real-time
+    // Patch hostPlayers in-place on realtime events to avoid full-list refetches on heartbeats
     pb.collection('dahoot_players').subscribe('*', (e) => {
-      if (e.record.room_id === hostRoom.id) {
-        debouncedFetchPlayers();
-      }
+      if (e.record.room_id !== hostRoom.id) return;
+      setHostPlayers((prev) => {
+        if (e.action === 'delete') {
+          return prev.filter((p) => p.id !== e.record.id);
+        }
+        const exists = prev.some((p) => p.id === e.record.id);
+        const next = exists
+          ? prev.map((p) => (p.id === e.record.id ? e.record : p))
+          : [...prev, e.record];
+        return sortPlayersStable(next);
+      });
     });
 
     // Subscribe to room updates to keep state synced if changed elsewhere
@@ -100,7 +129,6 @@ export function useHostGame(view, setView, hasPinFromUrl = false) {
     });
 
     return () => {
-      if (fetchTimeout) clearTimeout(fetchTimeout);
       pb.collection('dahoot_players').unsubscribe('*');
       pb.collection('dahoot_rooms').unsubscribe(hostRoom.id);
     };
@@ -108,44 +136,73 @@ export function useHostGame(view, setView, hasPinFromUrl = false) {
 
   // Host Timer Control
   useEffect(() => {
-    if (view !== 'host' || !hostRoom || hostRoom.status !== 'QUESTION' || !hostRoom.current_question_start_time) {
+    if (view !== 'host' || !hostRoom || hostRoom.status !== 'QUESTION') {
+      lastTickSecondRef.current = null;
       return;
     }
 
-    const duration = hostRoom.timer_duration;
-    if (duration === 0) {
+    if (hostRoom.timer_duration === 0) {
       setHostTimeLeft(null);
+      lastTickSecondRef.current = null;
       return;
     }
 
-    const startTime = new Date(hostRoom.current_question_start_time).getTime();
     const activeQuestion = questions[hostRoom.current_question_index];
-    const isCategorize = activeQuestion && activeQuestion.type === 'CATEGORIZE';
-    const limit = (duration !== undefined ? duration : 20) * (isCategorize ? 2 : 1);
-    
-    const interval = setInterval(() => {
-      const elapsed = Math.floor((Date.now() - startTime) / 1000);
-      const remaining = Math.max(0, limit - elapsed);
+
+    if (isRoomTimerPaused(hostRoom)) {
+      setHostTimeLeft(getRemainingSeconds(hostRoom, activeQuestion));
+      lastTickSecondRef.current = null;
+      return;
+    }
+
+    if (!hostRoom.current_question_start_time) {
+      setHostTimeLeft(getEffectiveTimerLimit(hostRoom, activeQuestion));
+      return;
+    }
+
+    const updateTimer = () => {
+      const remaining = getRemainingSeconds(hostRoom, activeQuestion);
       setHostTimeLeft(remaining);
 
+      if (remaining > 0 && remaining <= 5 && lastTickSecondRef.current !== remaining) {
+        lastTickSecondRef.current = remaining;
+        playTimerTick(remaining <= 3);
+      }
+
       if (remaining <= 0) {
-        clearInterval(interval);
+        lastTickSecondRef.current = null;
         hostShowLeaderboard();
       }
-    }, 200);
+    };
+
+    updateTimer();
+    const interval = setInterval(updateTimer, 200);
 
     return () => clearInterval(interval);
-  }, [view, hostRoom?.status, hostRoom?.current_question_start_time, hostRoom?.current_question_index, hostRoom?.timer_duration, questions]);
+  }, [
+    view,
+    hostRoom?.status,
+    hostRoom?.current_question_start_time,
+    hostRoom?.current_question_index,
+    hostRoom?.timer_duration,
+    hostRoom?.timer_paused_at,
+    hostRoom?.timer_paused_remaining,
+    hostRoom?.timer_bonus_seconds,
+    questions
+  ]);
 
-  // Host Auto-skip: If all players have answered, trigger leaderboard
+  // Host Auto-skip: If all active (non-away) players have answered, trigger leaderboard
   useEffect(() => {
-    if (view !== 'host' || !hostRoom || hostRoom.status !== 'QUESTION' || hostPlayers.length === 0) {
+    if (view !== 'host' || !hostRoom || hostRoom.status !== 'QUESTION') {
       return;
     }
 
+    const activePlayers = hostPlayers.filter((p) => !p.is_inactive);
+    if (activePlayers.length === 0) return;
+
     const currentIdx = hostRoom.current_question_index;
-    const allAnswered = hostPlayers.every(p => p.last_answered_index === currentIdx);
-    
+    const allAnswered = activePlayers.every((p) => p.last_answered_index === currentIdx);
+
     if (allAnswered) {
       hostShowLeaderboard();
     }
@@ -223,7 +280,10 @@ export function useHostGame(view, setView, hasPinFromUrl = false) {
         current_question_start_time: '',
         question_ids: questionIds,
         timer_duration: timerDuration,
-        configured_timer_duration: timerDuration
+        configured_timer_duration: timerDuration,
+        timer_paused_at: '',
+        timer_paused_remaining: 0,
+        timer_bonus_seconds: 0
       });
 
       setHostRoom(room);
@@ -275,7 +335,10 @@ export function useHostGame(view, setView, hasPinFromUrl = false) {
         current_question_start_time: '',
         question_ids: questionIds,
         timer_duration: timerDuration,
-        configured_timer_duration: timerDuration
+        configured_timer_duration: timerDuration,
+        timer_paused_at: '',
+        timer_paused_remaining: 0,
+        timer_bonus_seconds: 0
       });
 
       setHostRoom(room);
@@ -367,6 +430,7 @@ export function useHostGame(view, setView, hasPinFromUrl = false) {
           score: 0,
           answers: {},
           last_answered_index: -1,
+          is_inactive: false,
           marathon_stats: {
             total_answered: 0,
             correct_count: 0,
@@ -400,6 +464,9 @@ export function useHostGame(view, setView, hasPinFromUrl = false) {
         question_ids: questionIds,
         timer_duration: options.marathonMode ? 0 : (options.timerDuration !== undefined ? options.timerDuration : 20),
         configured_timer_duration: options.marathonMode ? 0 : (options.timerDuration !== undefined ? options.timerDuration : 20),
+        timer_paused_at: '',
+        timer_paused_remaining: 0,
+        timer_bonus_seconds: 0,
         pacing_mode: options.marathonMode ? 'student' : '',
         marathon_mode: !!options.marathonMode,
         wrap_up_timer: options.marathonMode ? 60 : 0,
@@ -458,6 +525,7 @@ export function useHostGame(view, setView, hasPinFromUrl = false) {
           score: 0,
           answers: {},
           last_answered_index: -1,
+          is_inactive: false,
           marathon_stats: {
             total_answered: 0,
             correct_count: 0,
@@ -491,6 +559,9 @@ export function useHostGame(view, setView, hasPinFromUrl = false) {
         question_ids: questionIds,
         timer_duration: timerDuration,
         configured_timer_duration: timerDuration,
+        timer_paused_at: '',
+        timer_paused_remaining: 0,
+        timer_bonus_seconds: 0,
         pacing_mode: mergedOptions.marathonMode ? 'student' : '',
         marathon_mode: !!mergedOptions.marathonMode,
         wrap_up_timer: mergedOptions.marathonMode ? 60 : 0,
@@ -526,12 +597,26 @@ export function useHostGame(view, setView, hasPinFromUrl = false) {
   };
 
   const hostStartGame = async () => {
-    if (!hostRoom) return;
+    const room = hostRoomRef.current;
+    if (!room) return;
     try {
-      const updated = await pb.collection('dahoot_rooms').update(hostRoom.id, {
+      setRoundBaseline(buildRoundBaseline(hostPlayersRef.current));
+      nextTimerOverriddenRef.current = false;
+      const firstQuestion = questions[0];
+      const baseConfigured =
+        room.configured_timer_duration !== undefined && room.configured_timer_duration !== null
+          ? room.configured_timer_duration
+          : (room.timer_duration !== undefined ? room.timer_duration : 20);
+      const firstDuration = firstQuestion?.type === 'DISCUSSION' ? 0 : baseConfigured;
+
+      const updated = await pb.collection('dahoot_rooms').update(room.id, {
         status: 'QUESTION',
         current_question_index: 0,
-        current_question_start_time: new Date().toISOString()
+        current_question_start_time: new Date().toISOString(),
+        timer_duration: firstDuration,
+        timer_paused_at: '',
+        timer_paused_remaining: 0,
+        timer_bonus_seconds: 0
       });
       setHostRoom(updated);
     } catch (err) {
@@ -541,34 +626,56 @@ export function useHostGame(view, setView, hasPinFromUrl = false) {
   };
 
   const hostShowLeaderboard = async () => {
-    if (!hostRoom || hostRoom.status !== 'QUESTION') return;
+    const room = hostRoomRef.current;
+    if (!room || room.status !== 'QUESTION' || transitioningRef.current) return;
+    transitioningRef.current = true;
     try {
-      const updated = await pb.collection('dahoot_rooms').update(hostRoom.id, {
-        status: 'LEADERBOARD'
+      const updated = await pb.collection('dahoot_rooms').update(room.id, {
+        status: 'LEADERBOARD',
+        timer_paused_at: '',
+        timer_paused_remaining: 0
       });
       setHostRoom(updated);
     } catch (err) {
       console.error("Error transitioning to leaderboard:", err);
+    } finally {
+      transitioningRef.current = false;
     }
   };
 
   const hostNextQuestion = async () => {
-    if (!hostRoom) return;
-    const nextIdx = hostRoom.current_question_index + 1;
+    const room = hostRoomRef.current;
+    if (!room) return;
+    const nextIdx = room.current_question_index + 1;
     let updated;
     if (nextIdx >= questions.length) {
-      updated = await pb.collection('dahoot_rooms').update(hostRoom.id, {
-        status: 'FINISHED'
+      updated = await pb.collection('dahoot_rooms').update(room.id, {
+        status: 'FINISHED',
+        timer_paused_at: '',
+        timer_paused_remaining: 0,
+        timer_bonus_seconds: 0
       });
     } else {
-      const nextDuration = (hostRoom.configured_timer_duration !== undefined && hostRoom.configured_timer_duration !== null)
-        ? hostRoom.configured_timer_duration
-        : (hostRoom.timer_duration || 20);
-      updated = await pb.collection('dahoot_rooms').update(hostRoom.id, {
+      setRoundBaseline(buildRoundBaseline(hostPlayersRef.current));
+      const nextQuestion = questions[nextIdx];
+      const baseConfigured =
+        room.configured_timer_duration !== undefined && room.configured_timer_duration !== null
+          ? room.configured_timer_duration
+          : (room.timer_duration || 20);
+      const nextDuration =
+        nextQuestion?.type === 'DISCUSSION' && !nextTimerOverriddenRef.current
+          ? 0
+          : baseConfigured;
+      nextTimerOverriddenRef.current = false;
+
+      updated = await pb.collection('dahoot_rooms').update(room.id, {
         status: 'QUESTION',
         current_question_index: nextIdx,
         current_question_start_time: new Date().toISOString(),
-        timer_duration: nextDuration
+        timer_duration: nextDuration,
+        timer_paused_at: '',
+        timer_paused_remaining: 0,
+        timer_bonus_seconds: 0
       });
     }
     if (updated) setHostRoom(updated);
@@ -631,10 +738,14 @@ export function useHostGame(view, setView, hasPinFromUrl = false) {
   };
 
   const hostCancelTimer = async () => {
-    if (!hostRoom) return;
+    const room = hostRoomRef.current;
+    if (!room) return;
     try {
-      const updated = await pb.collection('dahoot_rooms').update(hostRoom.id, {
-        timer_duration: 0
+      const updated = await pb.collection('dahoot_rooms').update(room.id, {
+        timer_duration: 0,
+        timer_paused_at: '',
+        timer_paused_remaining: 0,
+        timer_bonus_seconds: 0
       });
       setHostRoom(updated);
     } catch (err) {
@@ -643,19 +754,23 @@ export function useHostGame(view, setView, hasPinFromUrl = false) {
   };
 
   const hostRestoreTimer = async (overrideDuration) => {
-    if (!hostRoom) return;
-    const targetDuration = overrideDuration !== undefined 
-      ? overrideDuration 
-      : (hostRoom.configured_timer_duration || 20);
+    const room = hostRoomRef.current;
+    if (!room) return;
+    const targetDuration = overrideDuration !== undefined
+      ? overrideDuration
+      : (room.configured_timer_duration || 20);
     try {
       const updatePayload = {
         timer_duration: targetDuration,
-        configured_timer_duration: targetDuration
+        configured_timer_duration: targetDuration,
+        timer_paused_at: '',
+        timer_paused_remaining: 0,
+        timer_bonus_seconds: 0
       };
-      if (hostRoom.status === 'QUESTION') {
+      if (room.status === 'QUESTION') {
         updatePayload.current_question_start_time = new Date().toISOString();
       }
-      const updated = await pb.collection('dahoot_rooms').update(hostRoom.id, updatePayload);
+      const updated = await pb.collection('dahoot_rooms').update(room.id, updatePayload);
       setHostRoom(updated);
     } catch (err) {
       console.error("Error restoring timer:", err);
@@ -663,11 +778,84 @@ export function useHostGame(view, setView, hasPinFromUrl = false) {
   };
 
   const hostToggleTimer = async () => {
-    if (!hostRoom) return;
-    if (hostRoom.timer_duration > 0) {
+    const room = hostRoomRef.current;
+    if (!room) return;
+    if (room.timer_duration > 0) {
       await hostCancelTimer();
     } else {
       await hostRestoreTimer();
+    }
+  };
+
+  const hostPauseTimer = async () => {
+    const room = hostRoomRef.current;
+    if (!room || room.status !== 'QUESTION' || room.timer_duration === 0 || isRoomTimerPaused(room)) return;
+    const activeQuestion = questions[room.current_question_index];
+    const remaining = getRemainingSeconds(room, activeQuestion);
+    try {
+      const updated = await pb.collection('dahoot_rooms').update(room.id, {
+        timer_paused_at: new Date().toISOString(),
+        timer_paused_remaining: remaining ?? 0
+      });
+      setHostRoom(updated);
+    } catch (err) {
+      console.error("Error pausing timer:", err);
+    }
+  };
+
+  const hostResumeTimer = async () => {
+    const room = hostRoomRef.current;
+    if (!room || room.status !== 'QUESTION' || !isRoomTimerPaused(room)) return;
+    const activeQuestion = questions[room.current_question_index];
+    const limit = getEffectiveTimerLimit(room, activeQuestion);
+    const pausedRem = Number(room.timer_paused_remaining ?? 0);
+    const elapsedMs = Math.max(0, limit - pausedRem) * 1000;
+    const newStart = new Date(Date.now() - elapsedMs).toISOString();
+    try {
+      const updated = await pb.collection('dahoot_rooms').update(room.id, {
+        current_question_start_time: newStart,
+        timer_paused_at: '',
+        timer_paused_remaining: 0
+      });
+      setHostRoom(updated);
+    } catch (err) {
+      console.error("Error resuming timer:", err);
+    }
+  };
+
+  const hostAddTime = async (seconds = 15) => {
+    const room = hostRoomRef.current;
+    if (!room || room.status !== 'QUESTION' || room.timer_duration === 0) return;
+    const nextBonus = (Number(room.timer_bonus_seconds) || 0) + seconds;
+    const payload = {
+      timer_bonus_seconds: nextBonus
+    };
+    if (isRoomTimerPaused(room)) {
+      payload.timer_paused_remaining = Math.max(0, Number(room.timer_paused_remaining ?? 0) + seconds);
+    }
+    try {
+      const updated = await pb.collection('dahoot_rooms').update(room.id, payload);
+      setHostRoom(updated);
+    } catch (err) {
+      console.error("Error adding time:", err);
+    }
+  };
+
+  const hostSetNextTimer = async (seconds) => {
+    const room = hostRoomRef.current;
+    if (!room) return;
+    nextTimerOverriddenRef.current = true;
+    try {
+      const updated = await pb.collection('dahoot_rooms').update(room.id, {
+        timer_duration: seconds,
+        configured_timer_duration: seconds,
+        timer_paused_at: '',
+        timer_paused_remaining: 0,
+        timer_bonus_seconds: 0
+      });
+      setHostRoom(updated);
+    } catch (err) {
+      console.error("Error setting next question timer:", err);
     }
   };
 
@@ -679,12 +867,36 @@ export function useHostGame(view, setView, hasPinFromUrl = false) {
     }
   };
 
+  const hostSetPlayerInactive = async (playerId, isInactive) => {
+    try {
+      await pb.collection('dahoot_players').update(playerId, {
+        is_inactive: Boolean(isInactive)
+      });
+    } catch (err) {
+      console.error("Error updating player inactive state:", err);
+    }
+  };
+
+  const hostSoftBootPlayers = async (playerIds = []) => {
+    if (!Array.isArray(playerIds) || playerIds.length === 0) return;
+    try {
+      await Promise.all(
+        playerIds.map((id) =>
+          pb.collection('dahoot_players').update(id, { is_inactive: true }).catch(() => null)
+        )
+      );
+    } catch (err) {
+      console.error("Error soft-booting players:", err);
+    }
+  };
+
   return {
     gamesList,
     hostRoom,
     hostPlayers,
     questions,
     hostTimeLeft,
+    roundBaseline,
     qrCodeUrl,
     copied,
     loading,
@@ -701,9 +913,15 @@ export function useHostGame(view, setView, hasPinFromUrl = false) {
     hostCancelTimer,
     hostRestoreTimer,
     hostToggleTimer,
+    hostPauseTimer,
+    hostResumeTimer,
+    hostAddTime,
+    hostSetNextTimer,
     seedQuestions,
     refreshGames: fetchGames,
     hostRemovePlayer,
+    hostSetPlayerInactive,
+    hostSoftBootPlayers,
     hostPlayAgain,
     hostChangeGame,
     adoptRoom,

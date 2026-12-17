@@ -1,6 +1,7 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useState, useEffect } from 'react';
 import { ConfirmModal } from './ConfirmModal';
 import { QuestionResponseBreakdown } from './QuestionResponseBreakdown';
+import { LEADERBOARD_TIMER_PRESETS } from '../utils/timer';
 
 export function HostLeaderboard({
   qIndex,
@@ -10,16 +11,43 @@ export function HostLeaderboard({
   hostEndGame,
   hostToggleTimer,
   hostRestoreTimer,
+  hostSetNextTimer,
   timerDuration,
   configuredTimerDuration,
   questions,
-  roomCode
+  roomCode,
+  roundBaseline = {},
+  nextQuestion = null,
+  isModalOpen = false
 }) {
   const isLastQuestion = qIndex + 1 >= questions.length;
   const type = activeQuestion.type || 'MULTIPLE_CHOICE';
   const [showCancelConfirm, setShowCancelConfirm] = useState(false);
   const [isAnonymous, setIsAnonymous] = useState(false);
   const [spotlightItem, setSpotlightItem] = useState(null);
+
+  const activeConfiguredDuration =
+    configuredTimerDuration !== undefined && configuredTimerDuration !== null
+      ? configuredTimerDuration
+      : (timerDuration ?? 20);
+
+  // Keyboard shortcut: Space / Enter advances to next question
+  useEffect(() => {
+    const handleKeyDown = (e) => {
+      if (showCancelConfirm || spotlightItem || isModalOpen) return;
+      const tag = e.target?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.target?.isContentEditable) {
+        return;
+      }
+      if (e.code === 'Space' || e.key === 'Enter') {
+        e.preventDefault();
+        hostNextQuestion();
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [showCancelConfirm, spotlightItem, isModalOpen, hostNextQuestion]);
 
   // Discussion responses collection
   const discussionResponses = useMemo(() => {
@@ -198,55 +226,117 @@ export function HostLeaderboard({
       )}
 
       <div className="leaderboard-list !my-4 !gap-2">
-        {hostPlayers.slice(0, 5).map((player, idx) => (
-          <div key={player.id} className="leaderboard-item !py-2.5 !px-4 !rounded-xl">
-            <span className={`leaderboard-rank leaderboard-rank-${idx + 1} !text-base`}>
-              {idx + 1}
-            </span>
-            <span className="leaderboard-name !text-base">{player.name}</span>
-            <span className="leaderboard-score !text-base">{player.score} pts</span>
-          </div>
-        ))}
+        {hostPlayers.slice(0, 5).map((player, idx) => {
+          const base = roundBaseline?.[player.id];
+          const pointsDelta = base ? Math.max(0, (player.score || 0) - (base.score || 0)) : 0;
+          const rankDelta = base && qIndex > 0 ? base.rank - (idx + 1) : 0;
+
+          return (
+            <div key={player.id} className="leaderboard-item !py-2.5 !px-4 !rounded-xl">
+              <span className={`leaderboard-rank leaderboard-rank-${idx + 1} !text-base`}>
+                {idx + 1}
+              </span>
+              <div className="leaderboard-name !text-base flex items-center gap-2 min-w-0">
+                <span className="truncate">{player.name}</span>
+                {rankDelta !== 0 && (
+                  <span
+                    className={`text-[10px] font-extrabold px-1.5 py-0.5 rounded-full shrink-0 ${
+                      rankDelta > 0
+                        ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                        : 'bg-rose-50 text-rose-600 border border-rose-200'
+                    }`}
+                  >
+                    {rankDelta > 0 ? `▲ +${rankDelta}` : `▼ ${rankDelta}`}
+                  </span>
+                )}
+                {player.is_inactive && (
+                  <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200 shrink-0">
+                    Away
+                  </span>
+                )}
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                {pointsDelta > 0 && (
+                  <span className="text-[11px] font-extrabold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-600 border border-emerald-200 tabular-nums">
+                    +{pointsDelta}
+                  </span>
+                )}
+                <span className="leaderboard-score !text-base tabular-nums">{player.score} pts</span>
+              </div>
+            </div>
+          );
+        })}
       </div>
 
       {!isLastQuestion && (
-        <div className="flex items-center justify-center gap-2 mt-4 mb-2">
-          <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Next Question Timer:</span>
-          <button
-            onClick={() => hostToggleTimer ? hostToggleTimer() : (hostRestoreTimer && hostRestoreTimer())}
-            className={`px-3 py-1 text-xs font-extrabold rounded-full transition-all flex items-center gap-1.5 cursor-pointer border ${
-              (configuredTimerDuration > 0 || timerDuration > 0)
-                ? 'bg-rose-50 text-rose-600 border-rose-200 hover:bg-rose-100'
-                : 'bg-slate-100 text-slate-500 border-slate-200 hover:bg-slate-200'
-            }`}
-            title="Click to toggle timer on/off for future questions"
-          >
-            <span>⏱ {(configuredTimerDuration || timerDuration || 20)}s {(configuredTimerDuration > 0 || timerDuration > 0) ? 'ON' : 'OFF'}</span>
-            <span className="text-[10px] underline">(Toggle)</span>
-          </button>
+        <div className="flex flex-col items-center gap-1.5 mt-4 mb-2">
+          <div className="flex flex-wrap items-center justify-center gap-1.5">
+            <span className="text-xs font-bold text-slate-500 uppercase tracking-wider mr-1">
+              Next Timer:
+            </span>
+            {LEADERBOARD_TIMER_PRESETS.map((sec) => {
+              const isSelected = activeConfiguredDuration === sec;
+              return (
+                <button
+                  key={sec}
+                  type="button"
+                  onClick={() => {
+                    if (hostSetNextTimer) {
+                      hostSetNextTimer(sec);
+                    } else if (sec === 0) {
+                      hostToggleTimer?.();
+                    } else {
+                      hostRestoreTimer?.(sec);
+                    }
+                  }}
+                  className={`px-2.5 py-1 text-xs font-extrabold rounded-full transition-all cursor-pointer border ${
+                    isSelected
+                      ? 'bg-rose-500 text-white border-rose-600 shadow-2xs'
+                      : 'bg-slate-100 text-slate-600 border-slate-200 hover:bg-slate-200'
+                  }`}
+                >
+                  {sec === 0 ? '∞' : `${sec}s`}
+                </button>
+              );
+            })}
+          </div>
+          {nextQuestion?.type === 'DISCUSSION' && (
+            <span className="text-[11px] font-semibold text-sky-600 bg-sky-50 border border-sky-200 px-2.5 py-0.5 rounded-full">
+              💬 Next is Discussion (defaults to ∞ unless overridden)
+            </span>
+          )}
         </div>
       )}
 
-      <div style={{ display: 'flex', gap: 16, marginTop: 12, justifyContent: 'center' }}>
-        <button className="btn btn-primary" onClick={hostNextQuestion} style={{ minWidth: 160 }}>
+      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-2.5 sm:gap-4 mt-4 w-full">
+        <button
+          type="button"
+          className="btn btn-primary sm:w-auto sm:min-w-[160px] whitespace-nowrap"
+          onClick={hostNextQuestion}
+        >
           {isLastQuestion ? 'Show Standings' : 'Next Question'}
         </button>
-        <button 
-          className="btn btn-secondary" 
+        <button
+          type="button"
+          className="btn btn-secondary sm:w-auto sm:min-w-[160px] whitespace-nowrap"
           onClick={() => setShowCancelConfirm(true)}
-          style={{ minWidth: 160 }}
         >
-          Cancel Game
+          End Game
         </button>
       </div>
+
+      <p className="hidden sm:block text-[11px] text-slate-400 mt-2 mb-0 select-none">
+        Shortcut: <kbd className="px-1.5 py-0.5 bg-slate-100 rounded text-slate-600 font-mono">Space</kbd>{' '}
+        {isLastQuestion ? 'Show Standings' : 'Next Question'}
+      </p>
 
       <ConfirmModal
         isOpen={showCancelConfirm}
         onClose={() => setShowCancelConfirm(false)}
         onConfirm={hostEndGame}
-        title="Cancel the game?"
-        message="This will end the game for all players and display the final scored board. Are you sure you want to cancel?"
-        confirmText="Cancel Game"
+        title="End game early?"
+        message="This will end the game for all players and display the final scored board. Are you sure you want to end?"
+        confirmText="End Game"
         cancelText="Keep Going"
         variant="danger"
         icon="🛑"

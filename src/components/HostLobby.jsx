@@ -99,17 +99,18 @@ export function HostLobby({
         </div>
       </div>
 
-      <div style={{ display: 'flex', gap: 16, marginTop: 32, justifyContent: 'center' }}>
-        <button 
-          className="btn btn-start-game btn-lg" 
+      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-3 sm:gap-4 mt-6 sm:mt-8 w-full">
+        <button
+          type="button"
+          className="btn btn-start-game btn-lg sm:w-auto sm:min-w-[200px] whitespace-nowrap"
           onClick={hostStartGame}
           disabled={hostPlayers.length === 0}
-          style={{ minWidth: 200 }}
         >
           Start Game
         </button>
-        <button 
-          className="btn btn-secondary btn-lg" 
+        <button
+          type="button"
+          className="btn btn-secondary btn-lg sm:w-auto sm:min-w-[200px] whitespace-nowrap"
           onClick={() => setShowCancelConfirm(true)}
         >
           Cancel Game

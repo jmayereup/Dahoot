@@ -35,24 +35,24 @@ export function GameSettings({
         gap: '12px'
       }}
     >
-      <span className="form-label" style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-        ⚙️ Game Settings
-      </span>
-      {(handleCopyShareLink || handleOpenPreview || (canEdit && onEditGame)) && (
-        <div className="absolute top-4 right-4 flex flex-col gap-2 items-end">
-          {handleCopyShareLink && (
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                handleCopyShareLink();
-              }}
-              className="px-3 py-1.5 text-xs font-semibold text-rose-700 hover:text-rose-800 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-lg transition-colors cursor-pointer flex items-center gap-1.5"
-            >
-              {copied ? '✅ Link Copied!' : '🔗 Share Quiz'}
-            </button>
-          )}
-          <div className="flex items-center gap-2 flex-wrap justify-end">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 pb-2.5 border-b border-slate-200/60">
+        <span className="form-label m-0" style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+          ⚙️ Game Settings
+        </span>
+        {(handleCopyShareLink || handleOpenPreview || (canEdit && onEditGame)) && (
+          <div className="flex flex-wrap items-center gap-2">
+            {handleCopyShareLink && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleCopyShareLink();
+                }}
+                className="px-3 py-1.5 text-xs font-semibold text-rose-700 hover:text-rose-800 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-lg transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap"
+              >
+                {copied ? '✅ Link Copied!' : '🔗 Share Quiz'}
+              </button>
+            )}
             {handleOpenPreview && (
               <button
                 type="button"
@@ -60,7 +60,7 @@ export function GameSettings({
                   e.stopPropagation();
                   handleOpenPreview();
                 }}
-                className="px-3 py-1.5 text-xs font-semibold text-indigo-700 hover:text-indigo-800 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 rounded-lg transition-colors cursor-pointer flex items-center gap-1.5"
+                className="px-3 py-1.5 text-xs font-semibold text-indigo-700 hover:text-indigo-800 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 rounded-lg transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap"
                 title="Preview questions in this Dahoot"
               >
                 📋 Preview Questions
@@ -73,15 +73,15 @@ export function GameSettings({
                   e.stopPropagation();
                   onEditGame();
                 }}
-                className="px-3 py-1.5 text-xs font-semibold text-emerald-700 hover:text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition-colors cursor-pointer flex items-center gap-1.5"
+                className="px-3 py-1.5 text-xs font-semibold text-emerald-700 hover:text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap"
                 title="Edit title, description, and questions in Dahoot Builder"
               >
                 ✏️ Edit Game
               </button>
             )}
           </div>
-        </div>
-      )}
+        )}
+      </div>
 
       <label style={{ display: 'flex', alignItems: 'center', gap: '10px', cursor: 'pointer', userSelect: 'none' }}>
         <input
@@ -179,16 +179,24 @@ export function GameSettings({
           </span>
           <select
             value={timerDuration}
-            onChange={(e) => setTimerDuration(parseInt(e.target.value))}
-            className="form-input"
-            style={{ width: '230px', maxWidth: '230px', cursor: 'pointer', height: 'auto', padding: '8px 12px', fontSize: '0.95rem' }}
+            onChange={(e) => setTimerDuration(parseInt(e.target.value, 10))}
+            className="form-input w-full sm:w-[230px] max-w-full cursor-pointer !h-auto !py-2 !px-3 !text-sm sm:!text-[0.95rem]"
           >
             <option value={10}>10 Seconds</option>
+            <option value={15}>15 Seconds</option>
             <option value={20}>20 Seconds (Default)</option>
             <option value={30}>30 Seconds</option>
+            <option value={45}>45 Seconds</option>
             <option value={60}>60 Seconds</option>
+            <option value={90}>90 Seconds</option>
+            <option value={120}>120 Seconds</option>
             <option value={0}>No Timer (Unlimited)</option>
           </select>
+          {timerDuration > 0 && (
+            <span className="text-[11px] text-slate-500">
+              Categorize gets 2× time automatically; Discussion defaults to no timer.
+            </span>
+          )}
         </div>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginTop: '4px', opacity: 0.5 }}>

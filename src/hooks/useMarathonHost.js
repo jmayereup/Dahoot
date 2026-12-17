@@ -5,6 +5,13 @@ import { isStoredAnswerCorrect } from '../utils/questionSchema';
 import { generateUniquePin } from '../utils/roomPin';
 import { generateVocabQuestions } from '../utils/vocabQuestionGenerator';
 
+function sortPlayersStable(list) {
+  return [...list].sort((a, b) => {
+    if ((b.score || 0) !== (a.score || 0)) return (b.score || 0) - (a.score || 0);
+    return (a.name || '').localeCompare(b.name || '') || a.id.localeCompare(b.id);
+  });
+}
+
 export function useMarathonHost(view, setView) {
   const [hostRoom, setHostRoom] = useState(null);
   const [hostPlayers, setHostPlayers] = useState([]);
@@ -263,6 +270,7 @@ export function useMarathonHost(view, setView) {
           score: 0,
           answers: {},
           last_answered_index: -1,
+          is_inactive: false,
           marathon_stats: {
             total_answered: 0,
             correct_count: 0,
@@ -344,6 +352,7 @@ export function useMarathonHost(view, setView) {
           score: 0,
           answers: {},
           last_answered_index: -1,
+          is_inactive: false,
           marathon_stats: {
             total_answered: 0,
             correct_count: 0,
@@ -592,13 +601,6 @@ export function useMarathonHost(view, setView) {
   useEffect(() => {
     if (!hostRoom) return;
 
-    let fetchTimeout = null;
-
-    const debouncedFetchPlayers = () => {
-      if (fetchTimeout) clearTimeout(fetchTimeout);
-      fetchTimeout = setTimeout(fetchPlayers, 100);
-    };
-
     pb.collection('dahoot_rooms').subscribe(hostRoom.id, async (e) => {
       if (e.action === 'update') {
         setHostRoom(e.record);
@@ -608,15 +610,22 @@ export function useMarathonHost(view, setView) {
     });
 
     pb.collection('dahoot_players').subscribe('*', (e) => {
-      if (e.record.room_id === hostRoom.id) {
-        debouncedFetchPlayers();
-      }
+      if (e.record.room_id !== hostRoom.id) return;
+      setHostPlayers((prev) => {
+        if (e.action === 'delete') {
+          return prev.filter((p) => p.id !== e.record.id);
+        }
+        const exists = prev.some((p) => p.id === e.record.id);
+        const next = exists
+          ? prev.map((p) => (p.id === e.record.id ? e.record : p))
+          : [...prev, e.record];
+        return sortPlayersStable(next);
+      });
     });
 
     fetchPlayers();
 
     return () => {
-      if (fetchTimeout) clearTimeout(fetchTimeout);
       pb.collection('dahoot_rooms').unsubscribe(hostRoom.id);
       pb.collection('dahoot_players').unsubscribe('*');
     };
@@ -645,13 +654,16 @@ export function useMarathonHost(view, setView) {
   useEffect(() => {
     if (!hostRoom || hostRoom.status !== 'QUESTION' || hostPlayers.length === 0) return;
 
-    const allPassedFirstLap = hostPlayers.every(p => (p.marathon_stats?.lap || 0) >= 1);
+    const activePlayers = hostPlayers.filter((p) => !p.is_inactive);
+    if (activePlayers.length === 0) return;
+
+    const allPassedFirstLap = activePlayers.every(p => (p.marathon_stats?.lap || 0) >= 1);
     if (!allPassedFirstLap) return;
 
     const poolSize = hostRoom.question_pool_size || questions.length;
     const threshold = Math.ceil(poolSize * 0.8);
 
-    const allMastered = hostPlayers.every(p => {
+    const allMastered = activePlayers.every(p => {
       const correctIds = new Set(
         Object.entries(p.answers || {})
           .filter(([, val]) => isStoredAnswerCorrect(val))
@@ -672,6 +684,29 @@ export function useMarathonHost(view, setView) {
       await pb.collection('dahoot_players').delete(playerId);
     } catch (err) {
       console.error('Error removing player:', err);
+    }
+  };
+
+  const hostSetPlayerInactive = async (playerId, isInactive) => {
+    try {
+      await pb.collection('dahoot_players').update(playerId, {
+        is_inactive: Boolean(isInactive)
+      });
+    } catch (err) {
+      console.error('Error updating player inactive state:', err);
+    }
+  };
+
+  const hostSoftBootPlayers = async (playerIds = []) => {
+    if (!Array.isArray(playerIds) || playerIds.length === 0) return;
+    try {
+      await Promise.all(
+        playerIds.map((id) =>
+          pb.collection('dahoot_players').update(id, { is_inactive: true }).catch(() => null)
+        )
+      );
+    } catch (err) {
+      console.error('Error soft-booting players:', err);
     }
   };
 
@@ -700,6 +735,8 @@ export function useMarathonHost(view, setView) {
     hostEndMarathon,
     exitMarathon,
     hostRemovePlayer,
+    hostSetPlayerInactive,
+    hostSoftBootPlayers,
     gamesList,
     hostPlayAgain,
     hostChangeGame,

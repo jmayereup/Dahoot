@@ -88,7 +88,7 @@ export function HostGameView({
       </button>
 
       <div className="panel" style={{ display: 'flex', flexDirection: 'column', maxWidth: '100%' }}>
-        <div className="flex flex-col gap-3 mb-4">
+        <div className="flex flex-col gap-3 mb-4 text-left">
           <h2 className="m-0">{game.title}</h2>
           {game.description && (
             <p className="text-sm text-slate-600 m-0 whitespace-pre-wrap">{game.description}</p>
