@@ -3,6 +3,7 @@ import { pb } from '../pb';
 import { shuffleArray } from '../utils/shuffle';
 import { isAnswerCorrect } from '../utils/questionSchema';
 import { HEARTBEAT_INTERVAL_MS } from '../utils/playerPresence';
+import { calculateSpeedPoints, getMarathonSpeedWindowSeconds } from '../utils/timer';
 
 export function useMarathonPlayer(view, setView, onStandardRoom) {
   const [playerRoom, setPlayerRoom] = useState(null);
@@ -22,6 +23,7 @@ export function useMarathonPlayer(view, setView, onStandardRoom) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [removedReason, setRemovedReason] = useState(''); // 'removed' or 'closed'
+  const questionStartMetaRef = useRef({ key: null, startedAt: null });
 
   const isStudentPaced = playerRoom?.pacing_mode === 'student';
 
@@ -41,6 +43,22 @@ export function useMarathonPlayer(view, setView, onStandardRoom) {
   const currentQuestion = (currentLapQuestions.length > 0 && playerQuestionIndex < currentLapQuestions.length)
     ? currentLapQuestions[playerQuestionIndex]
     : null;
+
+  const isPlayableStatus = playerRoom?.status === 'QUESTION' || playerRoom?.status === 'WRAP_UP';
+  const currentQuestionKey = (playerRoom?.id && currentQuestion?.id)
+    ? `${playerRoom.id}:${currentLap}:${playerQuestionIndex}:${currentQuestion.id}`
+    : null;
+  const isQuestionActive = view === 'marathonPlayer' && isPlayableStatus && Boolean(currentQuestionKey) && !playerFeedback && playerSelectedIdx === null;
+
+  useEffect(() => {
+    if (view !== 'marathonPlayer' || !isPlayableStatus) {
+      questionStartMetaRef.current = { key: null, startedAt: null };
+      return;
+    }
+    if (isQuestionActive && questionStartMetaRef.current.key !== currentQuestionKey) {
+      questionStartMetaRef.current = { key: currentQuestionKey, startedAt: Date.now() };
+    }
+  }, [view, isPlayableStatus, isQuestionActive, currentQuestionKey]);
 
   const loadAllQuestions = useCallback(async (questionIds, roomOverride = null) => {
     if (!questionIds || questionIds.length === 0) return;
@@ -155,6 +173,7 @@ export function useMarathonPlayer(view, setView, onStandardRoom) {
     if (playerSelectedIdx !== null || !playerRoom || !playerRecord || !currentQuestion) return;
     if (playerRoom.status === 'LOBBY' || playerRoom.status === 'FINISHED') return;
 
+    const submittedAt = Date.now();
     setPlayerSelectedIdx(userAnswer);
 
     try {
@@ -164,18 +183,22 @@ export function useMarathonPlayer(view, setView, onStandardRoom) {
       const isDiscussion = question.type === 'DISCUSSION';
       const isCorrect = isAnswerCorrect(question, userAnswer);
 
-      const points = isDiscussion ? 0 : (isCorrect ? 1000 : 0);
+      const startedAt = (questionStartMetaRef.current.key === currentQuestionKey && typeof questionStartMetaRef.current.startedAt === 'number')
+        ? questionStartMetaRef.current.startedAt
+        : submittedAt;
+      const answerTime = Math.max(0, submittedAt - startedAt);
+
+      const speedWindowSeconds = getMarathonSpeedWindowSeconds(playerRoom, question);
+      const points = isDiscussion ? 0 : (isCorrect ? calculateSpeedPoints(answerTime, speedWindowSeconds) : 0);
       const currentStats = playerRecord.marathon_stats || {};
       const newStreak = isCorrect ? (currentStats.current_streak || 0) + 1 : 0;
       const bestStreak = Math.max(currentStats.best_streak || 0, newStreak);
       const longestStreak = Math.max(currentStats.longest_streak || 0, newStreak);
 
-      const answerTime = playerRoom.current_question_start_time
-        ? Date.now() - new Date(playerRoom.current_question_start_time).getTime()
-        : Date.now();
-
-      const fastestCorrect = isCorrect && answerTime
-        ? Math.min(currentStats.fastest_correct || Infinity, answerTime)
+      const fastestCorrect = isCorrect
+        ? (typeof currentStats.fastest_correct === 'number'
+            ? Math.min(currentStats.fastest_correct, answerTime)
+            : answerTime)
         : currentStats.fastest_correct;
 
       const updatedStats = {
@@ -221,7 +244,7 @@ export function useMarathonPlayer(view, setView, onStandardRoom) {
       setPlayerFeedback(
         isDiscussion
           ? { correct: true, isDiscussion: true, points: 0, responseText: answerVal.text }
-          : { correct: isCorrect, points }
+          : { correct: isCorrect, points, answerTimeMs: answerTime }
       );
     } catch (err) {
       console.error('Error submitting answer:', err.message);
@@ -285,6 +308,7 @@ export function useMarathonPlayer(view, setView, onStandardRoom) {
     setCurrentLapQuestions([]);
     setPlayerSelectedIdx(null);
     setPlayerFeedback(null);
+    questionStartMetaRef.current = { key: null, startedAt: null };
     setView('selection');
   };
 
@@ -314,6 +338,7 @@ export function useMarathonPlayer(view, setView, onStandardRoom) {
           setCurrentLapQuestions([]);
           setPlayerSelectedIdx(null);
           setPlayerFeedback(null);
+          questionStartMetaRef.current = { key: null, startedAt: null };
           if (onStandardRoom) {
             onStandardRoom(updatedRoom.id, playerId);
           } else {

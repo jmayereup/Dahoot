@@ -220,14 +220,19 @@ export function MarathonPlayerView({
         {!isFinished && playerFeedback && playerRoom.status !== 'LOBBY' && (
           <div style={{ padding: '32px 20px', textAlign: 'center' }}>
             <div style={{ fontSize: '3rem', marginBottom: '12px' }}>
-              {playerFeedback.correct ? '✅' : '❌'}
+              {playerFeedback.isDiscussion ? '💬' : (playerFeedback.correct ? '✅' : '❌')}
             </div>
-            <h2 style={{ fontSize: '1.5rem', marginBottom: '8px', color: playerFeedback.correct ? '#10B981' : '#EF4444' }}>
-              {playerFeedback.correct ? 'Correct!' : 'Incorrect'}
+            <h2 style={{ fontSize: '1.5rem', marginBottom: '8px', color: playerFeedback.isDiscussion ? '#0284C7' : (playerFeedback.correct ? '#10B981' : '#EF4444') }}>
+              {playerFeedback.isDiscussion ? 'Response Shared!' : (playerFeedback.correct ? 'Correct!' : 'Incorrect')}
             </h2>
-            {playerFeedback.correct && (
-              <p style={{ color: '#8B5CF6', fontWeight: '600', fontSize: '1.1rem', marginBottom: '8px' }}>
+            {!playerFeedback.isDiscussion && playerFeedback.correct && (
+              <p style={{ color: '#8B5CF6', fontWeight: '600', fontSize: '1.1rem', marginBottom: '4px' }}>
                 +{playerFeedback.points} points
+              </p>
+            )}
+            {!playerFeedback.isDiscussion && typeof playerFeedback.answerTimeMs === 'number' && (
+              <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', marginBottom: '8px' }}>
+                Answered in {(playerFeedback.answerTimeMs / 1000).toFixed(1)}s
               </p>
             )}
 

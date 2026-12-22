@@ -1,5 +1,6 @@
 export const TIMER_PRESETS = [0, 10, 15, 20, 30, 45, 60, 90, 120];
 export const LEADERBOARD_TIMER_PRESETS = [0, 10, 15, 20, 30, 45, 60];
+export const DEFAULT_MARATHON_SPEED_WINDOW_SECONDS = 20;
 
 /**
  * Returns true if the room's question timer is currently paused.
@@ -38,4 +39,34 @@ export function getRemainingSeconds(room, activeQuestion, nowMs = Date.now()) {
   if (Number.isNaN(startMs)) return limit;
   const elapsed = Math.floor((nowMs - startMs) / 1000);
   return Math.max(0, limit - elapsed);
+}
+
+/**
+ * Returns the speed-scoring window (in seconds) for a marathon question.
+ * Uses the room's effective timer limit when configured (> 0); otherwise
+ * defaults to 20s (40s for Categorize) to match Teacher-Paced Dahoot.
+ */
+export function getMarathonSpeedWindowSeconds(room, activeQuestion) {
+  if (room && Number(room.timer_duration) > 0) {
+    return getEffectiveTimerLimit(room, activeQuestion);
+  }
+  const multiplier = activeQuestion?.type === 'CATEGORIZE' ? 2 : 1;
+  return DEFAULT_MARATHON_SPEED_WINDOW_SECONDS * multiplier;
+}
+
+/**
+ * Calculates speed-based points for a correct answer within a window.
+ * Decays linearly from maxPoints (1000) at 0s to minPoints (500) at or past windowSeconds.
+ */
+export function calculateSpeedPoints(
+  elapsedMs,
+  windowSeconds,
+  { maxPoints = 1000, minPoints = 500 } = {}
+) {
+  if (!Number.isFinite(windowSeconds) || windowSeconds <= 0) {
+    return maxPoints;
+  }
+  const elapsedSeconds = Math.max(0, (Number(elapsedMs) || 0) / 1000);
+  const ratio = Math.min(1, elapsedSeconds / windowSeconds);
+  return Math.max(minPoints, Math.round(maxPoints - ratio * (maxPoints - minPoints)));
 }
