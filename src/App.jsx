@@ -426,6 +426,7 @@ function App() {
           currentUser={currentUser}
           userInfo={teacherDashboard.userInfo}
           onEditVocab={handleEditVocabFromSetup}
+          onUpdateVocab={vocabListsHook.updateVocabList}
         />
         <Suspense fallback={null}>
           <CookieConsent />

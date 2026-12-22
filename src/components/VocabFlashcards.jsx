@@ -3,13 +3,14 @@ import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import { Volume2, RotateCcw, Check, X, Sparkles } from 'lucide-react';
 import { shuffleArray } from '../utils/shuffle';
 import { ConfettiBurst } from './ConfettiBurst';
-import { playFlip, playCorrect, playCardSwipe, playVictory, duckBackgroundMusic } from '../utils/soundEffects';
+import { playFlip, playCorrect, playCardSwipe, playVictory } from '../utils/soundEffects';
 
 export function VocabFlashcards({
   entries = [],
-  language = 'English',
+  language: _language = 'English',
   direction = 'def_to_term',
   showTranslationHint = true,
+  tts = null,
   onRestart,
   onSwitchMode
 }) {
@@ -21,7 +22,6 @@ export function VocabFlashcards({
   const [round, setRound] = useState(1);
   const [completed, setCompleted] = useState(false);
   const [streak, setStreak] = useState(0);
-  const [isSpeaking, setIsSpeaking] = useState(false);
   const [exitDir, setExitDir] = useState('right');
   const prefersReducedMotion = useReducedMotion();
 
@@ -34,65 +34,86 @@ export function VocabFlashcards({
     setRound(1);
     setCompleted(false);
     setStreak(0);
-    setIsSpeaking(false);
     setExitDir('right');
   }, [entries]);
 
   const currentCard = deck[currentIdx] || null;
   const totalCount = entries.length;
-  const hasSpeech = typeof window !== 'undefined' && 'speechSynthesis' in window;
+  const isDefFirst = direction === 'def_to_term' || direction === 'trans_to_term';
+  const isSpeakingCard = Boolean(tts?.isSpeaking && currentCard && tts.speakingId === currentCard.id);
 
-  const speakTerm = useCallback((text, e) => {
+  // Preload current and next card MP3s
+  useEffect(() => {
+    if (!tts) return;
+    if (deck[currentIdx]?.audioUrl) tts.preload(deck[currentIdx].audioUrl);
+    if (deck[currentIdx + 1]?.audioUrl) tts.preload(deck[currentIdx + 1].audioUrl);
+  }, [tts, deck, currentIdx]);
+
+  // Cancel speech on unmount
+  useEffect(() => {
+    return () => {
+      if (tts) tts.stop();
+    };
+  }, [tts]);
+
+  const speakCard = useCallback((card, e, rateOverride) => {
     if (e) e.stopPropagation();
-    if (!hasSpeech || !text) return;
-    try {
-      window.speechSynthesis.cancel();
-      duckBackgroundMusic(1800);
-      const utter = new SpeechSynthesisUtterance(text);
-      const langMap = {
-        English: 'en-US',
-        Thai: 'th-TH',
-        Spanish: 'es-ES',
-        French: 'fr-FR',
-        German: 'de-DE',
-        Chinese: 'zh-CN',
-        Japanese: 'ja-JP',
-        Korean: 'ko-KR',
-        Russian: 'ru-RU'
-      };
-      if (langMap[language]) utter.lang = langMap[language];
-      utter.onstart = () => setIsSpeaking(true);
-      utter.onend = () => setIsSpeaking(false);
-      utter.onerror = () => setIsSpeaking(false);
-      setIsSpeaking(true);
-      window.speechSynthesis.speak(utter);
-    } catch {
-      setIsSpeaking(false);
-    }
-  }, [hasSpeech, language]);
+    if (!tts || !card) return;
+    tts.speak({
+      text: card.term,
+      audioUrl: card.audioUrl,
+      id: card.id,
+      ...(rateOverride !== undefined ? { rate: rateOverride } : {})
+    });
+  }, [tts]);
 
   const toggleFlip = useCallback(() => {
     playFlip();
-    setFlipped(f => !f);
-  }, []);
+    const willFlipToBack = !flipped;
+    setFlipped(willFlipToBack);
+    if (willFlipToBack && isDefFirst && tts?.autoSpeak && currentCard) {
+      tts.speak({
+        text: currentCard.term,
+        audioUrl: currentCard.audioUrl,
+        id: currentCard.id
+      });
+    }
+  }, [flipped, isDefFirst, tts, currentCard]);
 
   const advanceDeck = useCallback((nextStillLearning) => {
+    if (tts) tts.stop();
     setFlipped(false);
     const nextIdx = currentIdx + 1;
     if (nextIdx < deck.length) {
+      const nextCard = deck[nextIdx];
       setCurrentIdx(nextIdx);
+      if (!isDefFirst && tts?.autoSpeak && nextCard) {
+        tts.speak({
+          text: nextCard.term,
+          audioUrl: nextCard.audioUrl,
+          id: nextCard.id
+        });
+      }
       return;
     }
     if (nextStillLearning.length > 0) {
-      setDeck(shuffleArray(nextStillLearning));
+      const reshuffled = shuffleArray(nextStillLearning);
+      setDeck(reshuffled);
       setStillLearning([]);
       setCurrentIdx(0);
       setRound(r => r + 1);
+      if (!isDefFirst && tts?.autoSpeak && reshuffled[0]) {
+        tts.speak({
+          text: reshuffled[0].term,
+          audioUrl: reshuffled[0].audioUrl,
+          id: reshuffled[0].id
+        });
+      }
     } else {
       playVictory();
       setCompleted(true);
     }
-  }, [currentIdx, deck.length]);
+  }, [currentIdx, deck, isDefFirst, tts]);
 
   const handleGotIt = useCallback(() => {
     if (!currentCard) return;
@@ -170,7 +191,6 @@ export function VocabFlashcards({
 
   if (!currentCard) return null;
 
-  const isDefFirst = direction === 'def_to_term' || direction === 'trans_to_term';
   const frontPrimary = isDefFirst
     ? (direction === 'trans_to_term' && currentCard.translation ? currentCard.translation : currentCard.definition)
     : currentCard.term;
@@ -271,22 +291,32 @@ export function VocabFlashcards({
                   {isDefFirst ? 'Definition' : 'Term'}
                 </span>
 
-                {hasSpeech && (
-                  <button
-                    type="button"
-                    onClick={(e) => speakTerm(currentCard.term, e)}
-                    className={`absolute top-3.5 right-4 p-2 rounded-full transition-colors cursor-pointer ${
-                      isSpeaking
-                        ? 'bg-teal-100 text-teal-700 ring-4 ring-teal-300/60'
-                        : 'bg-slate-100 hover:bg-teal-100 text-slate-600 hover:text-teal-700'
-                    }`}
-                    title="Pronounce term"
-                  >
-                    {isSpeaking && !prefersReducedMotion && (
-                      <span className="absolute inset-0 rounded-full bg-teal-400/35 animate-ping pointer-events-none" />
-                    )}
-                    <Volume2 className="w-4 h-4 relative" />
-                  </button>
+                {tts && !isDefFirst && (
+                  <div className="absolute top-3 right-3 flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={(e) => speakCard(currentCard, e, 0.75)}
+                      className="min-w-[44px] min-h-[44px] px-2 rounded-full text-[11px] font-extrabold bg-slate-100 hover:bg-indigo-100 text-slate-600 hover:text-indigo-700 transition-colors cursor-pointer flex items-center justify-center"
+                      title="Hear slowly (0.75x)"
+                    >
+                      0.75x
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => speakCard(currentCard, e)}
+                      className={`relative min-w-[44px] min-h-[44px] rounded-full transition-colors cursor-pointer flex items-center justify-center ${
+                        isSpeakingCard
+                          ? 'bg-teal-100 text-teal-700 ring-4 ring-teal-300/60'
+                          : 'bg-slate-100 hover:bg-teal-100 text-slate-600 hover:text-teal-700'
+                      }`}
+                      title="Pronounce term"
+                    >
+                      {isSpeakingCard && !prefersReducedMotion && (
+                        <span className="absolute inset-0 rounded-full bg-teal-400/35 animate-ping pointer-events-none" />
+                      )}
+                      <Volume2 className="w-5 h-5 relative" />
+                    </button>
+                  </div>
                 )}
 
                 <div className="space-y-3">
@@ -314,22 +344,32 @@ export function VocabFlashcards({
                   {isDefFirst ? 'Term' : 'Definition'}
                 </span>
 
-                {hasSpeech && (
-                  <button
-                    type="button"
-                    onClick={(e) => speakTerm(currentCard.term, e)}
-                    className={`absolute top-3.5 right-4 p-2 rounded-full transition-colors cursor-pointer ${
-                      isSpeaking
-                        ? 'bg-teal-200 text-teal-800 ring-4 ring-teal-300/60'
-                        : 'bg-white/90 hover:bg-teal-100 text-slate-600 hover:text-teal-700'
-                    }`}
-                    title="Pronounce term"
-                  >
-                    {isSpeaking && !prefersReducedMotion && (
-                      <span className="absolute inset-0 rounded-full bg-teal-400/35 animate-ping pointer-events-none" />
-                    )}
-                    <Volume2 className="w-4 h-4 relative" />
-                  </button>
+                {tts && (
+                  <div className="absolute top-3 right-3 flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={(e) => speakCard(currentCard, e, 0.75)}
+                      className="min-w-[44px] min-h-[44px] px-2 rounded-full text-[11px] font-extrabold bg-white/90 hover:bg-indigo-100 text-slate-600 hover:text-indigo-700 transition-colors cursor-pointer flex items-center justify-center"
+                      title="Hear slowly (0.75x)"
+                    >
+                      0.75x
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => speakCard(currentCard, e)}
+                      className={`relative min-w-[44px] min-h-[44px] rounded-full transition-colors cursor-pointer flex items-center justify-center ${
+                        isSpeakingCard
+                          ? 'bg-teal-200 text-teal-800 ring-4 ring-teal-300/60'
+                          : 'bg-white/90 hover:bg-teal-100 text-slate-600 hover:text-teal-700'
+                      }`}
+                      title="Pronounce term"
+                    >
+                      {isSpeakingCard && !prefersReducedMotion && (
+                        <span className="absolute inset-0 rounded-full bg-teal-400/35 animate-ping pointer-events-none" />
+                      )}
+                      <Volume2 className="w-5 h-5 relative" />
+                    </button>
+                  </div>
                 )}
 
                 <div className="space-y-3">

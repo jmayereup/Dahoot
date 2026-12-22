@@ -130,7 +130,8 @@ export function generateVocabQuestions(rawEntries, options = {}) {
         term: entry.term,
         definition: entry.definition,
         translation: entry.translation,
-        direction: itemDirection
+        direction: itemDirection,
+        audioUrl: entry.audioUrl || ''
       }
     };
   });

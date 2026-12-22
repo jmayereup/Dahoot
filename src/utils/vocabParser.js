@@ -148,7 +148,10 @@ export function normalizeVocabEntries(entries) {
       const definition = String(e.definition || '').trim();
       const translation = String(e.translation || '').trim();
       const id = e.id ? String(e.id) : `v_${idx}_${slugifyTerm(term)}`;
-      return { id, term, definition, translation };
+      const audioUrl = typeof e.audioUrl === 'string' && e.audioUrl.trim() ? e.audioUrl.trim() : '';
+      return audioUrl
+        ? { id, term, definition, translation, audioUrl }
+        : { id, term, definition, translation };
     })
     .filter(e => e.term && e.definition);
 }

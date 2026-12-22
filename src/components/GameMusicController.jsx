@@ -86,9 +86,22 @@ export function GameMusicController({ gameStatus, isMarathon = false, startPause
       }, durationMs);
     };
 
+    const handleUnduck = () => {
+      if (duckTimeoutRef.current) {
+        clearTimeout(duckTimeoutRef.current);
+        duckTimeoutRef.current = null;
+      }
+      isDuckedRef.current = false;
+      if (audioRef.current && !fadeIntervalRef.current) {
+        audioRef.current.volume = isMutedRef.current ? 0 : currentVolumeRef.current;
+      }
+    };
+
     window.addEventListener('dahoot:duck-music', handleDuck);
+    window.addEventListener('dahoot:unduck-music', handleUnduck);
     return () => {
       window.removeEventListener('dahoot:duck-music', handleDuck);
+      window.removeEventListener('dahoot:unduck-music', handleUnduck);
       if (duckTimeoutRef.current) {
         clearTimeout(duckTimeoutRef.current);
         duckTimeoutRef.current = null;

@@ -1,6 +1,7 @@
-import { useState, useMemo } from 'react';
-import { Plus, Trash2, AlertTriangle, CheckCircle2, FileText, Table2 } from 'lucide-react';
+import { useState, useMemo, useRef } from 'react';
+import { Plus, Trash2, AlertTriangle, CheckCircle2, FileText, Table2, Volume2 } from 'lucide-react';
 import { parseVocabText, formatVocabEntries, normalizeVocabEntries } from '../utils/vocabParser';
+import { VocabAudioGenModal } from './VocabAudioGenModal';
 
 export function VocabListForm({
   editingList = null,
@@ -36,6 +37,26 @@ export function VocabListForm({
   const initialEntries = useMemo(() => normalizeVocabEntries(editingList?.entries), [editingList]);
   const initialRaw = editingList?.raw_text || (initialEntries.length > 0 ? formatVocabEntries(initialEntries) : '');
 
+  const audioUrlByTermRef = useRef(null);
+  if (audioUrlByTermRef.current === null) {
+    const map = new Map();
+    initialEntries.forEach(e => {
+      if (e.term && e.audioUrl) {
+        map.set(e.term.toLowerCase().trim(), e.audioUrl);
+      }
+    });
+    audioUrlByTermRef.current = map;
+  }
+
+  const [audioVersion, setAudioVersion] = useState(0);
+  const [isAudioGenOpen, setIsAudioGenOpen] = useState(false);
+
+  const isAdmin = Boolean(
+    currentUser?.isAdmin ||
+    currentUser?.role === 'admin' ||
+    userInfo?.role === 'ADMIN'
+  );
+
   const [editorTab, setEditorTab] = useState('text'); // 'text' | 'rows'
   const [rawText, setRawText] = useState(initialRaw);
   const [rowEntries, setRowEntries] = useState(() =>
@@ -47,33 +68,71 @@ export function VocabListForm({
   const parsed = useMemo(() => parseVocabText(rawText), [rawText]);
 
   const activeEntries = useMemo(() => {
-    if (editorTab === 'text') {
-      return parsed.entries;
-    }
-    return rowEntries
-      .map((r, idx) => ({
-        id: r.id || `v_${idx}`,
-        term: (r.term || '').trim(),
-        definition: (r.definition || '').trim(),
-        translation: (r.translation || '').trim()
-      }))
-      .filter(r => r.term && r.definition);
-  }, [editorTab, parsed.entries, rowEntries]);
+    const map = audioUrlByTermRef.current;
+    const base = editorTab === 'text'
+      ? parsed.entries
+      : rowEntries
+          .map((r, idx) => ({
+            id: r.id || `v_${idx}`,
+            term: (r.term || '').trim(),
+            definition: (r.definition || '').trim(),
+            translation: (r.translation || '').trim(),
+            audioUrl: r.audioUrl || ''
+          }))
+          .filter(r => r.term && r.definition);
+
+    return base.map(entry => {
+      const preservedUrl = entry.audioUrl || map.get(entry.term.toLowerCase().trim()) || '';
+      return preservedUrl ? { ...entry, audioUrl: preservedUrl } : { id: entry.id, term: entry.term, definition: entry.definition, translation: entry.translation };
+    });
+    // audioVersion triggers recomputation after generating or clearing MP3s
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editorTab, parsed.entries, rowEntries, audioVersion]);
 
   const switchToRows = () => {
+    const map = audioUrlByTermRef.current;
     const nextRows = parsed.entries.length > 0
-      ? parsed.entries.map(e => ({ ...e }))
+      ? parsed.entries.map(e => {
+          const url = e.audioUrl || map.get(e.term.toLowerCase().trim()) || '';
+          return url ? { ...e, audioUrl: url } : { ...e };
+        })
       : [{ id: `row_${Date.now()}`, term: '', definition: '', translation: '' }];
     setRowEntries(nextRows);
     setEditorTab('rows');
   };
 
   const switchToText = () => {
+    const map = audioUrlByTermRef.current;
+    rowEntries.forEach(r => {
+      if (r.term && r.audioUrl) {
+        map.set(r.term.toLowerCase().trim(), r.audioUrl);
+      }
+    });
     const validRows = rowEntries.filter(r => (r.term || '').trim() || (r.definition || '').trim());
     if (validRows.length > 0) {
       setRawText(formatVocabEntries(validRows));
     }
     setEditorTab('text');
+  };
+
+  const handleApplyAudioEntries = async (updatedEntries) => {
+    const map = new Map();
+    updatedEntries.forEach(e => {
+      if (e.term && e.audioUrl) {
+        map.set(e.term.toLowerCase().trim(), e.audioUrl);
+      }
+    });
+    audioUrlByTermRef.current = map;
+    setRowEntries(prev =>
+      prev.map(row => {
+        const key = (row.term || '').toLowerCase().trim();
+        const url = key ? map.get(key) : '';
+        if (url) return { ...row, audioUrl: url };
+        const { audioUrl: _removed, ...rest } = row;
+        return rest;
+      })
+    );
+    setAudioVersion(v => v + 1);
   };
 
   const handleRowChange = (index, field, value) => {
@@ -257,7 +316,7 @@ export function VocabListForm({
             </button>
           </div>
 
-          <div className="flex items-center gap-2 text-xs font-semibold">
+          <div className="flex flex-wrap items-center gap-2 text-xs font-semibold">
             <span className="px-2.5 py-1 rounded-full bg-teal-50 text-teal-700 border border-teal-200">
               {activeEntries.length} {activeEntries.length === 1 ? 'term' : 'terms'} ready
             </span>
@@ -265,6 +324,20 @@ export function VocabListForm({
               <span className="px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
                 {activeEntries.filter(e => e.translation).length} with translation
               </span>
+            )}
+            {activeEntries.filter(e => e.audioUrl).length > 0 && (
+              <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+                🔊 {activeEntries.filter(e => e.audioUrl).length}/{activeEntries.length} MP3
+              </span>
+            )}
+            {isAdmin && activeEntries.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setIsAudioGenOpen(true)}
+                className="px-2.5 py-1 rounded-full bg-teal-600 hover:bg-teal-700 text-white font-bold transition-colors cursor-pointer"
+              >
+                🎙️ Generate MP3 Audio
+              </button>
             )}
           </div>
         </div>
@@ -343,14 +416,22 @@ export function VocabListForm({
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                      {parsed.entries.map((entry, idx) => (
+                      {parsed.entries.map((entry, idx) => {
+                        const hasMp3 = Boolean(entry.audioUrl || audioUrlByTermRef.current?.get(entry.term.toLowerCase().trim()));
+                        return (
                         <tr key={entry.id}>
                           <td className="py-1.5 px-3 text-slate-400">{idx + 1}</td>
-                          <td className="py-1.5 px-3 font-bold text-slate-800">{entry.term}</td>
+                          <td className="py-1.5 px-3 font-bold text-slate-800">
+                            <span className="inline-flex items-center gap-1.5">
+                              {entry.term}
+                              {hasMp3 && <Volume2 className="w-3 h-3 text-emerald-600" title="MP3 audio ready" />}
+                            </span>
+                          </td>
                           <td className="py-1.5 px-3 text-slate-700">{entry.definition}</td>
                           <td className="py-1.5 px-3 text-indigo-700">{entry.translation || '—'}</td>
                         </tr>
-                      ))}
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
@@ -388,14 +469,21 @@ export function VocabListForm({
                   onChange={(e) => handleRowChange(idx, 'translation', e.target.value)}
                   disabled={loading}
                 />
-                <button
-                  type="button"
-                  onClick={() => handleRemoveRow(idx)}
-                  className="p-2 rounded-lg text-rose-500 hover:bg-rose-100 transition-colors cursor-pointer justify-self-end"
-                  title="Remove row"
-                >
-                  <Trash2 className="w-4 h-4" />
-                </button>
+                <div className="flex items-center gap-1 justify-self-end">
+                  {row.audioUrl && (
+                    <span className="p-1.5 text-emerald-600" title="MP3 audio ready">
+                      <Volume2 className="w-3.5 h-3.5" />
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => handleRemoveRow(idx)}
+                    className="p-2 rounded-lg text-rose-500 hover:bg-rose-100 transition-colors cursor-pointer"
+                    title="Remove row"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
               </div>
             ))}
             <button
@@ -429,6 +517,16 @@ export function VocabListForm({
           </button>
         </div>
       </form>
+
+      <VocabAudioGenModal
+        isOpen={isAudioGenOpen}
+        onClose={() => setIsAudioGenOpen(false)}
+        vocabTitle={title.trim() || 'Vocabulary List'}
+        language={language}
+        entries={activeEntries}
+        onApplyEntries={handleApplyAudioEntries}
+        saving={loading}
+      />
     </div>
   );
 }

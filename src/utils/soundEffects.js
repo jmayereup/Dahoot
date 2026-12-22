@@ -71,6 +71,19 @@ export function duckBackgroundMusic(durationMs = 1000) {
   }
 }
 
+export function startBackgroundMusicDuck(maxDurationMs = 15000) {
+  duckBackgroundMusic(maxDurationMs);
+}
+
+export function endBackgroundMusicDuck() {
+  if (typeof window === 'undefined') return;
+  try {
+    window.dispatchEvent(new CustomEvent('dahoot:unduck-music'));
+  } catch {
+    // Ignore CustomEvent failures
+  }
+}
+
 function playTone({
   freq,
   endFreq = null,

@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo } from 'react';
-import { X, Copy, Check, Search, Pencil } from 'lucide-react';
+import { X, Copy, Check, Search, Pencil, Volume2 } from 'lucide-react';
 import { formatVocabEntries, normalizeVocabEntries } from '../utils/vocabParser';
+import { useVocabTts } from '../hooks/useVocabTts';
 
 export function VocabPreviewModal({
   isOpen,
@@ -11,9 +12,14 @@ export function VocabPreviewModal({
 }) {
   const [search, setSearch] = useState('');
   const [copied, setCopied] = useState(false);
+  const tts = useVocabTts({
+    language: vocabList?.language || 'English',
+    autoSpeakDisabled: true
+  });
 
   useEffect(() => {
     if (!isOpen) {
+      tts.stop();
       setSearch('');
       setCopied(false);
       return;
@@ -23,7 +29,7 @@ export function VocabPreviewModal({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [isOpen, onClose]);
+  }, [isOpen, onClose, tts]);
 
   const entries = useMemo(() => normalizeVocabEntries(vocabList?.entries), [vocabList]);
 
@@ -142,16 +148,41 @@ export function VocabPreviewModal({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {filteredEntries.map((entry, idx) => (
-                    <tr key={entry.id || idx} className="hover:bg-slate-50/70">
+                  {filteredEntries.map((entry, idx) => {
+                    const isActive = tts.isSpeaking && tts.speakingId === entry.id;
+                    return (
+                    <tr key={entry.id || idx} className={isActive ? 'bg-teal-50/70' : 'hover:bg-slate-50/70'}>
                       <td className="py-2.5 px-3 text-xs text-slate-400 font-medium">{idx + 1}</td>
-                      <td className="py-2.5 px-3 font-bold text-slate-900">{entry.term}</td>
+                      <td className="py-2.5 px-3 font-bold text-slate-900">
+                        <div className="inline-flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => tts.speak({ text: entry.term, audioUrl: entry.audioUrl, id: entry.id })}
+                            className={`p-1.5 rounded-full border transition-colors cursor-pointer shrink-0 ${
+                              isActive
+                                ? 'bg-teal-200 border-teal-400 text-teal-900'
+                                : 'bg-slate-100 border-slate-200 text-slate-600 hover:bg-teal-100 hover:text-teal-800 hover:border-teal-300'
+                            }`}
+                            title="Pronounce term"
+                            aria-label={`Pronounce ${entry.term}`}
+                          >
+                            <Volume2 className="w-3.5 h-3.5" />
+                          </button>
+                          <span>{entry.term}</span>
+                          {entry.audioUrl && (
+                            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-teal-50 text-teal-700 border border-teal-200">
+                              MP3
+                            </span>
+                          )}
+                        </div>
+                      </td>
                       <td className="py-2.5 px-3 text-slate-700">{entry.definition}</td>
                       <td className="py-2.5 px-3 text-indigo-700 font-medium">
                         {entry.translation || <span className="text-slate-300">—</span>}
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

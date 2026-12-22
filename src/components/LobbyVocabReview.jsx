@@ -1,7 +1,8 @@
 import { useState, useEffect, useMemo } from 'react';
-import { BookOpen, ChevronDown, ChevronUp, Eye, EyeOff, Search } from 'lucide-react';
+import { BookOpen, ChevronDown, ChevronUp, Eye, EyeOff, Search, Volume2 } from 'lucide-react';
 import { pb } from '../pb';
 import { normalizeVocabEntries } from '../utils/vocabParser';
+import { useVocabTts } from '../hooks/useVocabTts';
 
 export function LobbyVocabReview({ vocabListId }) {
   const [vocabList, setVocabList] = useState(null);
@@ -53,6 +54,11 @@ export function LobbyVocabReview({ vocabListId }) {
   }, [vocabListId, retryCount]);
 
   const entries = useMemo(() => normalizeVocabEntries(vocabList?.entries), [vocabList]);
+  // Strictly tap-only in classroom lobby so phones never speak simultaneously
+  const tts = useVocabTts({
+    language: vocabList?.language || 'English',
+    autoSpeakDisabled: true
+  });
 
   const filteredEntries = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -180,16 +186,47 @@ export function LobbyVocabReview({ vocabListId }) {
                     const cardKey = entry.id || idx;
                     const isVisible = !hideDefinitions || revealedIds.has(cardKey);
 
+                    const isSpeakingThis = tts.isSpeaking && tts.speakingId === cardKey;
+
+                    const speakBtn = (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          tts.speak({ text: entry.term, audioUrl: entry.audioUrl, id: cardKey });
+                        }}
+                        className={`p-1.5 rounded-full border transition-colors cursor-pointer shrink-0 ${
+                          isSpeakingThis
+                            ? 'bg-teal-200 border-teal-400 text-teal-900'
+                            : 'bg-slate-100 border-slate-200 text-slate-600 hover:bg-teal-100 hover:text-teal-800'
+                        }`}
+                        title="Tap to hear pronunciation"
+                        aria-label={`Pronounce ${entry.term}`}
+                      >
+                        <Volume2 className="w-3.5 h-3.5" />
+                      </button>
+                    );
+
                     if (hideDefinitions) {
                       return (
-                        <button
+                        <div
                           key={cardKey}
-                          type="button"
+                          role="button"
+                          tabIndex={0}
                           onClick={() => toggleRevealCard(cardKey)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              toggleRevealCard(cardKey);
+                            }
+                          }}
                           className="w-full text-left p-3 rounded-xl bg-white border border-slate-200 hover:border-teal-300 shadow-2xs transition-colors cursor-pointer"
                         >
                           <div className="flex items-center justify-between gap-2">
-                            <span className="font-bold text-sm text-slate-900">{entry.term}</span>
+                            <div className="flex items-center gap-2 min-w-0">
+                              {speakBtn}
+                              <span className="font-bold text-sm text-slate-900">{entry.term}</span>
+                            </div>
                             {!isVisible && (
                               <span className="text-[11px] font-semibold text-teal-600 shrink-0">
                                 Tap to reveal
@@ -208,7 +245,7 @@ export function LobbyVocabReview({ vocabListId }) {
                               )}
                             </div>
                           )}
-                        </button>
+                        </div>
                       );
                     }
 
@@ -217,7 +254,10 @@ export function LobbyVocabReview({ vocabListId }) {
                         key={cardKey}
                         className="p-3 rounded-xl bg-white border border-slate-200 shadow-2xs"
                       >
-                        <div className="font-bold text-sm text-slate-900">{entry.term}</div>
+                        <div className="flex items-center gap-2">
+                          {speakBtn}
+                          <div className="font-bold text-sm text-slate-900">{entry.term}</div>
+                        </div>
                         <p className="text-xs text-slate-700 leading-relaxed mt-1 mb-0">
                           {entry.definition}
                         </p>

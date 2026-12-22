@@ -4,6 +4,8 @@ import { VocabMatchGame } from './VocabMatchGame';
 import { VocabWriteMode } from './VocabWriteMode';
 import { GameMusicController } from './GameMusicController';
 import { SfxToggleButton } from './SfxToggleButton';
+import { VocabTtsControls, WebViewTtsBanner } from './VocabTtsControls';
+import { useVocabTts } from '../hooks/useVocabTts';
 
 export function VocabSoloView({
   vocabList,
@@ -16,9 +18,35 @@ export function VocabSoloView({
   onRestart,
   onExit
 }) {
+  const tts = useVocabTts({
+    language: vocabList?.language || 'English',
+    defaultAutoSpeak: true
+  });
+
   if (!vocabList) return null;
 
   const canMatchOrQuiz = (vocabList.entries || []).length >= 2;
+  const allHaveMp3 = sessionEntries.length > 0 && sessionEntries.every(e => Boolean(e.audioUrl));
+
+  const handleExit = () => {
+    tts.stop();
+    onExit();
+  };
+
+  const handleSwitchMode = (nextMode) => {
+    tts.stop();
+    onSwitchMode(nextMode);
+  };
+
+  const handleStartQuiz = () => {
+    tts.stop();
+    onStartQuizMode(vocabList, soloConfig);
+  };
+
+  const handleRestart = () => {
+    tts.stop();
+    onRestart();
+  };
 
   return (
     <div className="app-container">
@@ -26,7 +54,7 @@ export function VocabSoloView({
       <div className="w-full max-w-3xl mx-auto mb-5 flex flex-wrap items-center justify-between gap-3">
         <button
           type="button"
-          onClick={onExit}
+          onClick={handleExit}
           className="inline-flex items-center gap-2 text-sm font-semibold text-slate-600 hover:text-teal-600 transition-colors cursor-pointer"
         >
           <ArrowLeft className="w-4 h-4" />
@@ -36,7 +64,7 @@ export function VocabSoloView({
         <div className="inline-flex flex-wrap rounded-xl bg-slate-100 p-1 gap-1">
           <button
             type="button"
-            onClick={() => onSwitchMode('flashcards')}
+            onClick={() => handleSwitchMode('flashcards')}
             className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
               soloMode === 'flashcards'
                 ? 'bg-white text-teal-700 shadow-sm'
@@ -49,7 +77,7 @@ export function VocabSoloView({
           <button
             type="button"
             disabled={!canMatchOrQuiz}
-            onClick={() => onSwitchMode('match')}
+            onClick={() => handleSwitchMode('match')}
             className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
               soloMode === 'match'
                 ? 'bg-white text-indigo-700 shadow-sm'
@@ -62,7 +90,7 @@ export function VocabSoloView({
           <button
             type="button"
             disabled={!canMatchOrQuiz}
-            onClick={() => onStartQuizMode(vocabList, soloConfig)}
+            onClick={handleStartQuiz}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold text-slate-600 hover:text-rose-600 transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
           >
             <CheckCircle2 className="w-3.5 h-3.5" />
@@ -70,7 +98,7 @@ export function VocabSoloView({
           </button>
           <button
             type="button"
-            onClick={() => onSwitchMode('write')}
+            onClick={() => handleSwitchMode('write')}
             className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
               soloMode === 'write'
                 ? 'bg-white text-amber-700 shadow-sm'
@@ -82,8 +110,19 @@ export function VocabSoloView({
           </button>
         </div>
 
-        <SfxToggleButton />
+        <div className="inline-flex flex-wrap items-center gap-1.5">
+          <VocabTtsControls tts={tts} allHaveMp3={allHaveMp3} />
+          <SfxToggleButton />
+        </div>
       </div>
+
+      <WebViewTtsBanner tts={tts} hasMissingMp3={!allHaveMp3} />
+
+      {tts.audioError && (
+        <div className="w-full max-w-xl mx-auto mb-3 px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs font-medium text-center">
+          {tts.audioError}
+        </div>
+      )}
 
       {soloMode === 'flashcards' && (
         <VocabFlashcards
@@ -92,8 +131,9 @@ export function VocabSoloView({
           language={vocabList.language}
           direction={soloConfig.direction}
           showTranslationHint={soloConfig.showTranslationHint}
-          onRestart={onRestart}
-          onSwitchMode={onSwitchMode}
+          tts={tts}
+          onRestart={handleRestart}
+          onSwitchMode={handleSwitchMode}
         />
       )}
 
@@ -103,8 +143,9 @@ export function VocabSoloView({
           entries={sessionEntries}
           direction={soloConfig.direction}
           showTranslationHint={soloConfig.showTranslationHint}
-          onRestart={onRestart}
-          onSwitchMode={onSwitchMode}
+          tts={tts}
+          onRestart={handleRestart}
+          onSwitchMode={handleSwitchMode}
         />
       )}
 
@@ -113,8 +154,9 @@ export function VocabSoloView({
           key={`write_${sessionKey}`}
           entries={sessionEntries}
           showTranslationHint={soloConfig.showTranslationHint}
-          onRestart={onRestart}
-          onSwitchMode={onSwitchMode}
+          tts={tts}
+          onRestart={handleRestart}
+          onSwitchMode={handleSwitchMode}
         />
       )}
     </div>

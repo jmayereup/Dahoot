@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
-import { Lightbulb, CheckCircle2, XCircle, RotateCcw, ArrowRight, Trophy } from 'lucide-react';
+import { Lightbulb, CheckCircle2, XCircle, RotateCcw, ArrowRight, Trophy, Volume2 } from 'lucide-react';
 import { shuffleArray } from '../utils/shuffle';
 import { ConfettiBurst } from './ConfettiBurst';
 import { playHint, playCorrect, playWrong, playRoundComplete, playVictory } from '../utils/soundEffects';
@@ -16,6 +16,7 @@ function normalizeAnswer(str) {
 export function VocabWriteMode({
   entries = [],
   showTranslationHint = true,
+  tts = null,
   onRestart,
   onSwitchMode
 }) {
@@ -60,6 +61,28 @@ export function VocabWriteMode({
     }
   }, [feedback, completed, currentIdx, round]);
 
+  useEffect(() => {
+    if (!tts) return;
+    if (queue[currentIdx]?.audioUrl) tts.preload(queue[currentIdx].audioUrl);
+    if (queue[currentIdx + 1]?.audioUrl) tts.preload(queue[currentIdx + 1].audioUrl);
+  }, [tts, queue, currentIdx]);
+
+  useEffect(() => {
+    return () => {
+      if (tts) tts.stop();
+    };
+  }, [tts]);
+
+  const handleAudioHint = () => {
+    if (!currentItem || !tts) return;
+    tts.speak({
+      text: currentItem.term,
+      audioUrl: currentItem.audioUrl,
+      id: currentItem.id
+    });
+    if (inputRef.current) inputRef.current.focus();
+  };
+
   const handleHint = () => {
     if (!currentItem || feedback) return;
     playHint();
@@ -100,6 +123,13 @@ export function VocabWriteMode({
     }
 
     setFeedback({ correct: isCorrect, expected: currentItem.term });
+    if (tts?.autoSpeak) {
+      tts.speak({
+        text: currentItem.term,
+        audioUrl: currentItem.audioUrl,
+        id: currentItem.id
+      });
+    }
   };
 
   const handleOverrideCorrect = () => {
@@ -116,6 +146,7 @@ export function VocabWriteMode({
   };
 
   const handleNext = () => {
+    if (tts) tts.stop();
     setTypedAnswer('');
     setRevealedCount(0);
     setFeedback(null);
@@ -263,20 +294,32 @@ export function VocabWriteMode({
               autoCapitalize="none"
               spellCheck="false"
             />
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <button
                 type="button"
                 onClick={handleHint}
                 disabled={revealedCount >= currentItem.term.length}
-                className="btn btn-secondary inline-flex items-center justify-center gap-1.5 flex-1"
+                className="btn btn-secondary inline-flex items-center justify-center gap-1.5 flex-1 min-w-[110px]"
               >
                 <Lightbulb className="w-4 h-4 text-amber-500" />
                 Letter Hint
               </button>
+              {tts && (
+                <button
+                  type="button"
+                  onClick={handleAudioHint}
+                  className={`btn btn-secondary inline-flex items-center justify-center gap-1.5 flex-1 min-w-[110px] ${
+                    tts.isSpeaking && tts.speakingId === currentItem.id ? 'border-teal-400 bg-teal-50 text-teal-800' : ''
+                  }`}
+                >
+                  <Volume2 className="w-4 h-4 text-teal-600" />
+                  Hear Term
+                </button>
+              )}
               <button
                 type="submit"
                 disabled={!typedAnswer.trim()}
-                className="btn btn-primary flex-[2]"
+                className="btn btn-primary flex-[2] min-w-[130px]"
               >
                 Check Answer
               </button>
@@ -321,9 +364,30 @@ export function VocabWriteMode({
               ) : (
                 <XCircle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
               )}
-              <div className="text-sm">
-                <div className="font-extrabold">
-                  {feedback.correct ? 'Correct!' : 'Not quite — we will review this one again.'}
+              <div className="text-sm flex-1 min-w-0">
+                <div className="font-extrabold flex flex-wrap items-center justify-between gap-2">
+                  <span>{feedback.correct ? 'Correct!' : 'Not quite — we will review this one again.'}</span>
+                  {tts && (
+                    <span className="inline-flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => tts.speak({ text: currentItem.term, audioUrl: currentItem.audioUrl, id: currentItem.id })}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-white/90 hover:bg-teal-100 text-teal-800 border border-teal-200 cursor-pointer"
+                        title="Pronounce term"
+                      >
+                        <Volume2 className="w-3.5 h-3.5" />
+                        Speak
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => tts.speak({ text: currentItem.term, audioUrl: currentItem.audioUrl, id: currentItem.id, rate: 0.75 })}
+                        className="px-2 py-1 rounded-full text-[11px] font-bold bg-white/90 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 cursor-pointer"
+                        title="Hear slowly (0.75x)"
+                      >
+                        0.75x
+                      </button>
+                    </span>
+                  )}
                 </div>
                 {!feedback.correct && (
                   <div className="mt-1 space-y-0.5">

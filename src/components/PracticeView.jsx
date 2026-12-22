@@ -5,6 +5,8 @@ import { ConfirmModal } from './ConfirmModal';
 import { GameMusicController } from './GameMusicController';
 import { SfxToggleButton } from './SfxToggleButton';
 import { ConfettiBurst } from './ConfettiBurst';
+import { VocabTtsControls, WebViewTtsBanner } from './VocabTtsControls';
+import { useVocabTts } from '../hooks/useVocabTts';
 import { playCorrect, playWrong, playRoundComplete, playVictory } from '../utils/soundEffects';
 
 export function PracticeView({
@@ -31,6 +33,13 @@ export function PracticeView({
   exitPractice
 }) {
   const activeQuestion = questionsQueue[currentQuestionIdx];
+  const isVocabPractice = Boolean(selectedGame?.isVocab);
+  const tts = useVocabTts({
+    language: selectedGame?.language || 'English',
+    defaultAutoSpeak: true
+  });
+  const allHaveMp3 = isVocabPractice && questionsQueue.length > 0 && questionsQueue.every(q => Boolean(q?.vocabMeta?.audioUrl));
+
   const [localNickname, setLocalNickname] = useState(nickname || 'Student');
   const [showQuitConfirm, setShowQuitConfirm] = useState(false);
   const [displayScore, setDisplayScore] = useState(score);
@@ -98,6 +107,68 @@ export function PracticeView({
     prevMasteredRef.current = masteredCount;
   }, [masteredCount]);
 
+  // Preload current and next vocab MP3s
+  useEffect(() => {
+    if (!isVocabPractice) return;
+    if (questionsQueue[currentQuestionIdx]?.vocabMeta?.audioUrl) {
+      tts.preload(questionsQueue[currentQuestionIdx].vocabMeta.audioUrl);
+    }
+    if (questionsQueue[currentQuestionIdx + 1]?.vocabMeta?.audioUrl) {
+      tts.preload(questionsQueue[currentQuestionIdx + 1].vocabMeta.audioUrl);
+    }
+  }, [isVocabPractice, questionsQueue, currentQuestionIdx, tts]);
+
+  const speakVocabQuestionIfPrompted = (question) => {
+    if (!isVocabPractice || !tts.autoSpeak || !question?.vocabMeta) return;
+    const dir = question.vocabMeta.direction;
+    if (dir === 'term_to_def' || dir === 'term_to_trans') {
+      tts.speak({
+        text: question.vocabMeta.term,
+        audioUrl: question.vocabMeta.audioUrl,
+        id: question.id
+      });
+    }
+  };
+
+  const handleStartPractice = (name) => {
+    startPractice(name);
+    speakVocabQuestionIfPrompted(questionsQueue[0]);
+  };
+
+  const handleSubmitAnswer = (ans) => {
+    submitAnswer(ans);
+    if (isVocabPractice && tts.autoSpeak && activeQuestion?.vocabMeta) {
+      tts.speak({
+        text: activeQuestion.vocabMeta.term,
+        audioUrl: activeQuestion.vocabMeta.audioUrl,
+        id: activeQuestion.id
+      });
+    }
+  };
+
+  const handleNextQuestion = () => {
+    tts.stop();
+    const nextQ = questionsQueue[currentQuestionIdx + 1];
+    nextQuestion();
+    if (nextQ) {
+      speakVocabQuestionIfPrompted(nextQ);
+    }
+  };
+
+  const handleStartNextRound = () => {
+    tts.stop();
+    const firstRetry = failedQuestions[0];
+    startNextRound();
+    if (firstRetry) {
+      speakVocabQuestionIfPrompted(firstRetry);
+    }
+  };
+
+  const handleExitPractice = () => {
+    tts.stop();
+    exitPractice();
+  };
+
   // Allow pressing Enter on FEEDBACK to advance
   useEffect(() => {
     if (practiceState !== 'FEEDBACK' || showQuitConfirm) return;
@@ -106,11 +177,11 @@ export function PracticeView({
       const tag = e.target?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'BUTTON') return;
       e.preventDefault();
-      nextQuestion();
+      handleNextQuestion();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [practiceState, showQuitConfirm, nextQuestion]);
+  });
 
   if (practiceState === 'INTRO') {
     return (
@@ -140,7 +211,7 @@ export function PracticeView({
             </div>
           </div>
 
-          <form onSubmit={(e) => { e.preventDefault(); startPractice(localNickname); }}>
+          <form onSubmit={(e) => { e.preventDefault(); handleStartPractice(localNickname); }}>
             <div className="form-group">
               <label className="form-label">Enter your Nickname</label>
               <input
@@ -159,7 +230,7 @@ export function PracticeView({
               <button
                 type="button"
                 className="btn btn-secondary flex-1"
-                onClick={exitPractice}
+                onClick={handleExitPractice}
               >
                 Cancel
               </button>
@@ -233,7 +304,8 @@ export function PracticeView({
             </div>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            {isVocabPractice && <VocabTtsControls tts={tts} allHaveMp3={allHaveMp3} />}
             <SfxToggleButton />
             <button
               onClick={() => setShowQuitConfirm(true)}
@@ -243,6 +315,8 @@ export function PracticeView({
             </button>
           </div>
         </div>
+
+        {isVocabPractice && <WebViewTtsBanner tts={tts} hasMissingMp3={!allHaveMp3} />}
 
         <div className="flex flex-col gap-1.5 bg-white/50 px-3.5 py-2.5 rounded-xl border border-black/5">
           <div className="flex justify-between items-center text-xs font-bold">
@@ -285,8 +359,9 @@ export function PracticeView({
                 totalQuestions={questionsQueue.length}
                 roundNumber={roundNumber}
                 mode="interactive"
-                onSubmit={submitAnswer}
+                onSubmit={handleSubmitAnswer}
                 disabled={playerSelectedIdx !== null}
+                tts={isVocabPractice ? tts : null}
               />
             </motion.div>
           )}
@@ -328,10 +403,11 @@ export function PracticeView({
                 question={activeQuestion}
                 mode="review"
                 playerAnswer={playerSelectedIdx}
+                tts={isVocabPractice ? tts : null}
               />
 
               <button
-                onClick={nextQuestion}
+                onClick={handleNextQuestion}
                 className="btn btn-primary animate-pulse-glow mt-8 max-w-[320px] mx-auto"
               >
                 {currentQuestionIdx + 1 < questionsQueue.length ? 'Next Question' : 'Complete Round'}
@@ -364,7 +440,7 @@ export function PracticeView({
               </div>
 
               <button
-                onClick={startNextRound}
+                onClick={handleStartNextRound}
                 className="btn btn-primary btn-lg max-w-[340px] mx-auto"
               >
                 Start Next Round ({failedQuestions.length} Questions)
@@ -434,7 +510,7 @@ export function PracticeView({
               </div>
 
               <button
-                onClick={exitPractice}
+                onClick={handleExitPractice}
                 className="btn btn-primary btn-lg max-w-[340px] mx-auto"
               >
                 Exit Practice Mode
@@ -447,7 +523,7 @@ export function PracticeView({
       <ConfirmModal
         isOpen={showQuitConfirm}
         onClose={() => setShowQuitConfirm(false)}
-        onConfirm={exitPractice}
+        onConfirm={handleExitPractice}
         title="Quit practice session?"
         message="Your progress will be lost. Are you sure you want to return to the home screen?"
         confirmText="Quit Session"

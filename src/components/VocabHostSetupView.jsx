@@ -2,6 +2,7 @@ import { useState, useMemo, useEffect } from 'react';
 import { ArrowLeft, Layers, Grid2X2, CheckCircle2, Keyboard, Users, Zap } from 'lucide-react';
 import { SchoolFooter } from './SchoolFooter';
 import { VocabPreviewModal } from './VocabPreviewModal';
+import { VocabAudioGenModal } from './VocabAudioGenModal';
 import { canEditGame } from '../utils/permissions';
 import { normalizeVocabEntries } from '../utils/vocabParser';
 import { VOCAB_DIRECTIONS, hasTranslations } from '../utils/vocabQuestionGenerator';
@@ -19,7 +20,8 @@ export function VocabHostSetupView({
   startVocabSoloMode,
   currentUser,
   userInfo = null,
-  onEditVocab = null
+  onEditVocab = null,
+  onUpdateVocab = null
 }) {
   const [direction, setDirection] = useState('def_to_term');
   const [showTranslationHint, setShowTranslationHint] = useState(true);
@@ -28,6 +30,8 @@ export function VocabHostSetupView({
   const [timerDuration, setTimerDuration] = useState(20);
   const [copied, setCopied] = useState(false);
   const [isPreviewOpen, setIsPreviewOpen] = useState(false);
+  const [isAudioGenOpen, setIsAudioGenOpen] = useState(false);
+  const [savingAudio, setSavingAudio] = useState(false);
 
   const entries = useMemo(() => normalizeVocabEntries(vocabList?.entries), [vocabList]);
   const translationsAvailable = useMemo(() => hasTranslations(entries), [entries]);
@@ -80,6 +84,26 @@ export function VocabHostSetupView({
   const displayCreator = isMyList && userInfo?.dahoot_username ? userInfo.dahoot_username : vocabList.creator;
 
   const canEdit = canEditGame(vocabList, currentUser, userInfo, userInfo?.role);
+  const isAdmin = Boolean(
+    currentUser?.isAdmin ||
+    currentUser?.role === 'admin' ||
+    userInfo?.role === 'ADMIN'
+  );
+  const audioCount = entries.filter(e => Boolean(e.audioUrl)).length;
+  const canGenerateAudio = canEdit && isAdmin && Boolean(onUpdateVocab) && entries.length > 0;
+
+  const handleApplyAudioEntries = async (updatedEntries) => {
+    if (!onUpdateVocab) return;
+    setSavingAudio(true);
+    try {
+      await onUpdateVocab(vocabList.id, {
+        ...vocabList,
+        entries: updatedEntries
+      });
+    } finally {
+      setSavingAudio(false);
+    }
+  };
   const effectiveDirection =
     (direction === 'term_to_trans' || direction === 'trans_to_term') && !translationsAvailable
       ? 'def_to_term'
@@ -140,6 +164,15 @@ export function VocabHostSetupView({
               >
                 📋 Preview Terms
               </button>
+              {canGenerateAudio && (
+                <button
+                  type="button"
+                  onClick={() => setIsAudioGenOpen(true)}
+                  className="px-3 py-1.5 text-xs font-semibold text-teal-700 hover:text-teal-800 bg-teal-50 hover:bg-teal-100 border border-teal-200 rounded-lg transition-colors cursor-pointer"
+                >
+                  🎙️ MP3 Audio
+                </button>
+              )}
               {canEdit && onEditVocab && (
                 <button
                   type="button"
@@ -156,6 +189,11 @@ export function VocabHostSetupView({
             <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-teal-50 text-teal-700 border border-teal-200">
               🔤 {entries.length} {entries.length === 1 ? 'term' : 'terms'}
             </span>
+            {audioCount > 0 && (
+              <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+                🔊 {audioCount}/{entries.length} MP3
+              </span>
+            )}
             {translationCount > 0 && (
               <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
                 🌐 {vocabList.translation_language ? `${vocabList.language} → ${vocabList.translation_language}` : `${translationCount} translated`}
@@ -376,6 +414,16 @@ export function VocabHostSetupView({
         vocabList={vocabList}
         canEdit={canEdit}
         onEditList={onEditVocab}
+      />
+
+      <VocabAudioGenModal
+        isOpen={isAudioGenOpen}
+        onClose={() => setIsAudioGenOpen(false)}
+        vocabTitle={vocabList.title}
+        language={vocabList.language || 'English'}
+        entries={entries}
+        onApplyEntries={handleApplyAudioEntries}
+        saving={savingAudio}
       />
     </div>
   );

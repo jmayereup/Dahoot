@@ -14,7 +14,9 @@ function buildBatchTiles(batchEntries, direction, showTranslationHint) {
       uid: `term_${entry.id}`,
       pairId: entry.id,
       kind: 'term',
-      label: entry.term
+      label: entry.term,
+      term: entry.term,
+      audioUrl: entry.audioUrl || ''
     });
 
     let rightLabel = entry.definition;
@@ -28,7 +30,9 @@ function buildBatchTiles(batchEntries, direction, showTranslationHint) {
       uid: `def_${entry.id}`,
       pairId: entry.id,
       kind: 'def',
-      label: rightLabel
+      label: rightLabel,
+      term: entry.term,
+      audioUrl: entry.audioUrl || ''
     });
   });
   return shuffleArray(tiles);
@@ -38,6 +42,7 @@ export function VocabMatchGame({
   entries = [],
   direction = 'def_to_term',
   showTranslationHint = true,
+  tts = null,
   onRestart,
   onSwitchMode
 }) {
@@ -90,8 +95,30 @@ export function VocabMatchGame({
     return () => clearInterval(id);
   }, [completed, tiles.length]);
 
+  useEffect(() => {
+    if (!tts) return;
+    const currentBatch = batches[batchIdx] || [];
+    currentBatch.forEach(entry => {
+      if (entry.audioUrl) tts.preload(entry.audioUrl);
+    });
+  }, [tts, batches, batchIdx]);
+
+  useEffect(() => {
+    return () => {
+      if (tts) tts.stop();
+    };
+  }, [tts]);
+
   const handleTileClick = (tile) => {
     if (matchedIds.has(tile.pairId) || mismatchUids.length > 0 || completed) return;
+
+    if (tile.kind === 'term' && tts?.autoSpeak) {
+      tts.speak({
+        text: tile.term,
+        audioUrl: tile.audioUrl,
+        id: tile.pairId
+      });
+    }
 
     if (!selectedTile) {
       playTap();
@@ -126,6 +153,7 @@ export function VocabMatchGame({
         const nextBatchIdx = batchIdx + 1;
         if (nextBatchIdx < batches.length) {
           playRoundComplete();
+          if (tts) tts.stop();
           setTimeout(() => {
             setBatchIdx(nextBatchIdx);
             setMatchedIds(new Set());
@@ -133,6 +161,7 @@ export function VocabMatchGame({
             setTiles(buildBatchTiles(batches[nextBatchIdx], direction, showTranslationHint));
           }, 350);
         } else {
+          if (tts) tts.stop();
           setTimeout(() => {
             playVictory();
             setCompleted(true);

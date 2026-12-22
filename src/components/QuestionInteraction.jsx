@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
+import { Volume2 } from 'lucide-react';
 import { OPTION_CLASSES, BUCKET_COLORS } from '../constants';
 import { splitCurlyTokens, getCurlyIndex, getCurlyInner, splitBracketTokens, getBlankIndex, getBracketInner } from '../utils/blankParsing';
 import { normalizeQuestion, getMcCorrectAnswer, getDragDropCorrect, getDropDownChoices, getDropDownCorrect, getSortingCorrect, isScrambleSentence } from '../utils/questionSchema';
@@ -17,7 +18,8 @@ export function QuestionInteraction({
   _isCorrect,
   categorizeIdx: externalCategorizeIdx,
   onCategorizeIdxChange,
-  disabled
+  disabled,
+  tts = null
 }) {
   const type = question?.type || 'MULTIPLE_CHOICE';
 
@@ -252,6 +254,41 @@ export function QuestionInteraction({
           <div className="question-title" style={{ fontSize: '1.1rem', lineHeight: '1.6rem' }}>
             {question.text}
           </div>
+          {tts && question?.vocabMeta && (
+            <div className="mt-3 pt-2.5 border-t border-slate-200/70 flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-extrabold text-teal-800">
+                🔊 {question.vocabMeta.term}
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => tts.speak({
+                    text: question.vocabMeta.term,
+                    audioUrl: question.vocabMeta.audioUrl,
+                    id: question.id
+                  })}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200 cursor-pointer"
+                  title="Pronounce term"
+                >
+                  <Volume2 className="w-3.5 h-3.5" />
+                  Speak
+                </button>
+                <button
+                  type="button"
+                  onClick={() => tts.speak({
+                    text: question.vocabMeta.term,
+                    audioUrl: question.vocabMeta.audioUrl,
+                    id: question.id,
+                    rate: 0.75
+                  })}
+                  className="px-2 py-1 rounded-full text-[11px] font-bold bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 cursor-pointer"
+                  title="Hear slowly (0.75x)"
+                >
+                  0.75x
+                </button>
+              </span>
+            </div>
+          )}
         </div>
 
         {type === 'MULTIPLE_CHOICE' && (() => {
@@ -417,6 +454,40 @@ export function QuestionInteraction({
           <div className="question-title" style={{ fontSize: '1.4rem', lineHeight: '2rem', fontWeight: '700' }}>
             {question.text}
           </div>
+          {tts && question?.vocabMeta && (question.vocabMeta.direction === 'term_to_def' || question.vocabMeta.direction === 'term_to_trans') && (
+            <div className="mt-3 flex items-center justify-center gap-2">
+              <button
+                type="button"
+                onClick={() => tts.speak({
+                  text: question.vocabMeta.term,
+                  audioUrl: question.vocabMeta.audioUrl,
+                  id: question.id
+                })}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold border transition-colors cursor-pointer ${
+                  tts.isSpeaking && tts.speakingId === question.id
+                    ? 'bg-teal-100 border-teal-400 text-teal-900'
+                    : 'bg-teal-50 border-teal-200 text-teal-800 hover:bg-teal-100'
+                }`}
+                title="Pronounce term"
+              >
+                <Volume2 className="w-4 h-4" />
+                Listen
+              </button>
+              <button
+                type="button"
+                onClick={() => tts.speak({
+                  text: question.vocabMeta.term,
+                  audioUrl: question.vocabMeta.audioUrl,
+                  id: question.id,
+                  rate: 0.75
+                })}
+                className="px-2.5 py-1.5 rounded-full text-xs font-bold bg-indigo-50 border border-indigo-200 text-indigo-700 hover:bg-indigo-100 transition-colors cursor-pointer"
+                title="Hear slowly (0.75x)"
+              >
+                0.75x
+              </button>
+            </div>
+          )}
         </div>
 
         <div style={{ textTransform: 'uppercase', fontSize: '0.75rem', fontWeight: 'bold', color: 'var(--text-muted)', marginBottom: '16px', letterSpacing: '0.05em' }}>

@@ -113,7 +113,9 @@ export function usePracticeGame(view, setView) {
       id: vocabList.id,
       title: vocabList.title,
       description: vocabList.description,
-      isVocab: true
+      isVocab: true,
+      language: vocabList.language || 'English',
+      translationLanguage: vocabList.translation_language || ''
     });
     setQuestionsQueue(activeQuestions);
     setTotalQuestionsCount(activeQuestions.length);
