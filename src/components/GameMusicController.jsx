@@ -6,8 +6,11 @@ const TRACKS = [
   { id: 'golden_hour', name: 'Golden Hour Market (Gameplay)', path: '/gameMusic/Golden_Hour_Market.mp3' },
   { id: 'lotus_bloom', name: 'Lotus Bloom Bounce (Gameplay)', path: '/gameMusic/Lotus_Bloom_Bounce.mp3' },
   { id: 'paddy_field', name: 'Paddy Field Shuffle (Gameplay)', path: '/gameMusic/Paddy_Field_Shuffle.mp3' },
+  { id: 'seven_point_lead', name: 'Seven Point Lead (Gameplay)', path: '/gameMusic/Seven_Point_Lead.mp3' },
   { id: 'sunday', name: 'Sunday High (Celebration)', path: '/gameMusic/Sunday_High.mp3' }
 ];
+
+const GAMEPLAY_TRACK_IDS = ['recess', 'golden_hour', 'lotus_bloom', 'paddy_field', 'seven_point_lead'];
 
 export function GameMusicController({ gameStatus, isMarathon = false, startPaused = false }) {
   const [currentTrackId, setCurrentTrackId] = useState('offbeat');
@@ -125,14 +128,13 @@ export function GameMusicController({ gameStatus, isMarathon = false, startPause
       targetTrackId = 'offbeat';
       shouldPlay = true;
     } else if (gameStatus === 'QUESTION') {
-      const gameplayTracks = ['recess', 'golden_hour', 'lotus_bloom', 'paddy_field'];
-      const isCurrentGameplay = gameplayTracks.includes(currentTrackId);
+      const isCurrentGameplay = GAMEPLAY_TRACK_IDS.includes(currentTrackId);
       const transitionedToQuestion = prevStatusRef.current !== 'QUESTION';
 
       if (transitionedToQuestion || !isCurrentGameplay) {
         // Exclude the current track if possible to avoid playing the same track twice in a row
-        const available = gameplayTracks.filter(id => id !== currentTrackId);
-        const choice = available.length > 0 ? available : gameplayTracks;
+        const available = GAMEPLAY_TRACK_IDS.filter(id => id !== currentTrackId);
+        const choice = available.length > 0 ? available : GAMEPLAY_TRACK_IDS;
         const randomIndex = Math.floor(Math.random() * choice.length);
         targetTrackId = choice[randomIndex];
       } else {
@@ -380,12 +382,11 @@ export function GameMusicController({ gameStatus, isMarathon = false, startPause
 
     if (isMarathon || autoSync) {
       // Auto-cycle through music options during marathon mode or autoSync
-      const gameplayTracks = ['recess', 'golden_hour', 'lotus_bloom', 'paddy_field'];
       let nextTrackId;
 
-      if (gameplayTracks.includes(currentTrackIdRef.current)) {
-        const currentIndex = gameplayTracks.indexOf(currentTrackIdRef.current);
-        nextTrackId = gameplayTracks[(currentIndex + 1) % gameplayTracks.length];
+      if (GAMEPLAY_TRACK_IDS.includes(currentTrackIdRef.current)) {
+        const currentIndex = GAMEPLAY_TRACK_IDS.indexOf(currentTrackIdRef.current);
+        nextTrackId = GAMEPLAY_TRACK_IDS[(currentIndex + 1) % GAMEPLAY_TRACK_IDS.length];
       } else {
         const currentIndex = TRACKS.findIndex(t => t.id === currentTrackIdRef.current);
         const nextIndex = (currentIndex + 1) % TRACKS.length;
